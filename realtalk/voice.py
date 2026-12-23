@@ -30,10 +30,11 @@ class Subtract:
     def __init__(self):
         k = self.N + 1
         self.way = np.zeros((self.PARTS, k), complex)
-        self.sure = np.full((self.PARTS, k), 1.0)
+        self.sure = np.full((self.PARTS, k), 0.3)          # measured together with the rule in `step`: tests/ears.py, and the guards in test_offline.py
         self.sent = np.zeros((self.PARTS, k), complex)
         self.old = np.zeros(self.N)
         self.left = np.zeros(k)
+        self.with_, self.without = 0.0, 0.0                   # how strong it is with our part taken out, and as it came, lately
 
     def step(self, mic: np.ndarray, far: np.ndarray) -> np.ndarray:
         n = self.N
@@ -41,9 +42,11 @@ class Subtract:
         self.sent[0] = np.fft.rfft(np.concatenate((self.old, far)))
         self.old = far.copy()
         rest = mic - np.fft.irfft((self.way * self.sent).sum(0))[n:]
+        self.with_, self.without = 0.9 * self.with_ + 0.1 * float(rest @ rest), 0.9 * self.without + 0.1 * float(mic @ mic)
+        out = rest if self.with_ <= self.without else mic     # never worse than it came: with headphones there is no echo, and what it takes out then is an echo of its own making
         power = np.abs(self.sent) ** 2
         if power[:, 1:].sum() < 1e6 * n:                       # nothing is playing: nothing to learn
-            return rest
+            return out
         e = np.fft.rfft(np.concatenate((np.zeros(n), rest)))
         self.left = 0.3 * self.left + 0.7 * np.abs(e) ** 2
         gain = self.sure / (0.5 * (self.sure * power).sum(0) + self.left + 1e-3)
@@ -51,7 +54,7 @@ class Subtract:
         w[:, n:] = 0
         self.way = np.fft.rfft(w, axis=1)
         self.sure = np.clip(0.98 * (1 - 0.5 * gain * power) * self.sure + 0.02 * np.abs(self.way) ** 2, 1e-12, 10)
-        return rest
+        return out
 
 
 class Talker:
@@ -115,11 +118,14 @@ class Talker:
             self.beyond.append(0.0)
             self.score = 0.0
             return
-        loud = (self.tail > 0.02 * self.top) & (heard > self.noise * 4)          # bands where something of ours is really playing, and really coming back
+        ours = self.tail > 0.02 * self.top
+        loud = ours & (heard > self.noise * 4)            # bands where something of ours is really playing, and really coming back
         ratio = heard / np.maximum(self.tail, 1)
         if self.known < 25:                               # the first half second ever: learn before judging
-            self.gain = np.where(loud, np.maximum(self.gain, ratio), self.gain)
-            self.known += loud.sum() >= 4
+            nothing = ours.sum() >= 4 and loud.sum() < 2      # we speak, and nothing comes back: headphones, or very low. That is worth knowing, too, but it takes two seconds to be sure
+            strong = self.tail > 0.2 * self.top           # and only where we are loud: beside a whisper of ours, the noise of the room would look like a strong echo
+            self.gain = np.where(strong if nothing else loud, np.maximum(self.gain, ratio), self.gain)
+            self.known += 0.25 if nothing else loud.sum() >= 4
             self.beyond.append(0.0)
             return
         expect = self.gain * self.tail + self.noise * 4

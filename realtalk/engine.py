@@ -699,7 +699,7 @@ class Engine:
                 await self.stop()
                 await self.set_muted(True, "said")
             return
-        self._stopped_by(text)
+        self._stopped_by(text, item)
         if re.search(r"\b(תעצור|עצור|תפסיק|stop|cancel|never mind)\b|^(לא|no)\b[,.! ]", text.lower()):
             self.tools.learner.drop()                      # that was not what the user wanted, so it is not a way to do it
         self.remember("user", text, source="voice", held=self.hold)
@@ -875,9 +875,13 @@ class Engine:
         if self.tools.front is not None:
             self.tools.front.cancel()
 
-    def _stopped_by(self, text: str) -> None:
+    def _stopped_by(self, text: str, item: str = "") -> None:
         if upkeep.stops(text):
+            want = self.want
             self._halted()
+            if item and upkeep.and_then(text):                 # what was said in the same breath is new, and it is done
+                self.want = want
+                self.begun.update({r: self.halts for r, i in self.answering.items() if i == item})
             if upkeep.everything(text):
                 self.spawn(self._stop_helpers())
 

@@ -311,3 +311,18 @@ async def test_an_app_does_not_ask_who_plays_when_it_can_be_the_user(monkeypatch
         d = spoken(who); e.lately.clear(); e.talk_began = time.monotonic()
         for i in range(0, len(d), audio.MS * audio.CHUNK_MS): e.lately.append((time.monotonic(), d[i:i + audio.MS * audio.CHUNK_MS]))
         assert await e._another_voice("a") == other and len(asked) == times
+
+
+@pytest.mark.parametrize("echo", [0.0, 0.0008])
+@pytest.mark.parametrize("who,loud", [("Daniel", .3), ("Samantha", .3), ("Daniel", .1)])
+def test_with_headphones_somebody_is_heard_over_it_too(who, loud, echo):
+    """Nothing of its own voice comes back, and it waited for that before it listened for anybody. Then it took the first person who spoke for its echo."""
+    from realtalk import audio
+    c = audio.EchoCanceller(); far = np.frombuffer(spoken("Karen", "It was a dark night, and the wind went around the house. Nobody had seen the old man for days, and the light in the window was still on. " * 2), "<i2")
+    near = np.frombuffer(spoken(who, "Stop. Take me home, please."), "<i2").astype(float) * loud; noise = np.random.default_rng(3); size, at, now, first, before = audio.RATE // 25, int(2.8 * audio.RATE), 100., None, 0
+    mic = far.astype(float) * echo + noise.normal(0, 12, len(far)); mic[at:at + len(near)] += near
+    for i in range(0, at + len(near) - size, size):
+        c.played(far[i:i + size].tobytes(), now); now += .04; c.clean(mic[i:i + size].astype("<i2").tobytes(), now)
+        before += i < at and c.talker.talking
+        if i >= at and c.talker.talking and first is None: first = (i - at) / audio.RATE
+    assert before == 0 and first is not None and first < 1.0, first

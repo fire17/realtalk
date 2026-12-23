@@ -196,9 +196,15 @@ class Inside(big.Engine):
             if abs(v - self.level_was) > 0.02 or v == 0 != self.level_was:
                 self.level_was = v
                 self.say_out(**{"is": "level"}, v=v)
+            await self._closed()
+            if self.leaving and self.muted and time.monotonic() - self.leaving > 60 and not self.active and not self.speaker.speaking:
+                self.heard, self.verdicts, self.user_talking = {}, {}, False       # with the microphone closed nothing more can come of these
             if self.leaving and not (self.active or self.asked or self.user_talking or self.speaker.speaking or self.working or self.verdicts or self.heard):
                 self.closing = True
                 self.done.set()
+
+    async def _closed(self) -> None:
+        """Looked at all the time: what has to happen when the microphone is closed, whoever closed it."""
 
     async def _response_done(self, response: dict) -> None:
         await super()._response_done(response)
@@ -249,7 +255,7 @@ class Inside(big.Engine):
             self.turns_kept, self.known = [], []
             await self.reconnect()
         elif do == "leave when quiet":
-            self.leaving = True
+            self.leaving = time.monotonic()
 
     def _here(self) -> None:
         """The user typed here, or pressed our button again: it is this app they mean, whoever has the microphone."""
@@ -273,7 +279,7 @@ class Inside(big.Engine):
             if self.muted:
                 self.say_out(**{"is": "problem"}, text="the microphone stays closed, because its light did not come on", fatal=False)
         elif big.caps_is_on() if self.gated else self.was.get("open"):
-            await self.set_muted(False, "as it was")        # nobody clicked: it goes on as it was. A light that is off stays off, and the microphone closed
+            await self.set_muted(False, "caps" if self.gated else "as it was")        # nobody clicked: it goes on as it was. A light that is off stays off, and the microphone closed
         line = self.spawn(self._line())
         self.say_out(**{"is": "ready"}, v=1, version=self.version, name=self.p["name"], mode=self.mode)
         await self.done.wait()
@@ -349,46 +355,52 @@ class Dictate(Inside):
     async def respond(self, **response) -> None:
         pass
 
+    saying = False                                          # somebody is in the middle of a sentence
+
+    async def _go(self, piece: bytes) -> None:
+        """Sound, or nothing: the sentence is over."""
+        if self.connected:
+            await (self._append(piece) if piece else self.send("input_audio_buffer.commit"))
+        elif piece or self.waiting_audio:                   # an end without a sentence is nothing to send later
+            self.waiting_audio.append(piece)
+
+    async def _closed(self) -> None:
+        if self.saying and (self.muted or self.yielded):    # no more sound will come, so it ends here, and its words come
+            self.saying = self.user_talking = False
+            await self._go(b"")
+
     async def _mic_pump(self) -> None:
         """Only speech is sent, with the half second before it, so silence costs nothing. What was said while there is no line waits for the next one."""
-        floor, before, last, began, talking = 200.0, collections.deque(maxlen=12), 0.0, 0.0, False
+        floor, before, last, began = 200.0, collections.deque(maxlen=12), 0.0, 0.0
         hot: collections.deque = collections.deque(maxlen=3)
         now = 0.0                                           # in the time of the sound itself, not of the clock on the wall
-
-        async def go(piece: bytes) -> None:
-            if self.connected:
-                await (self._append(piece) if piece else self.send("input_audio_buffer.commit"))
-            else:
-                self.waiting_audio.append(piece)
         async for pcm in self.mic.frames():
             if self.gated and not self.muted and not big.caps_is_on():
                 self.caps_seen = False
                 await self.set_muted(True, "caps")
             now += audio.CHUNK_MS / 1000
             if self.muted or self.yielded:
-                if talking:
-                    talking = False
-                    await go(b"")
+                await self._closed()
                 continue
             self.mic_level = audio.peak(pcm)
             x = np.frombuffer(pcm, "<i2").astype(float)
             loud = float(np.sqrt((x * x).mean())) if len(x) else 0.0
             floor = min(floor * 1.004 + 0.05, max(loud, 12.0)) if loud < floor * 3 else floor * 1.0015
             hot.append(loud > max(floor * 3.0, 110.0))
-            if not talking:
+            if not self.saying:
                 before.append(pcm)
                 if sum(hot) >= 2:
-                    talking, began, last = True, now, now
-                    self.user_talking = True
+                    self.saying = self.user_talking = True
+                    began = last = now
                     for piece in before:
-                        await go(piece)
+                        await self._go(piece)
                     before.clear()
                 continue
-            await go(pcm)
+            await self._go(pcm)
             last = now if hot[-1] else last
             if now - last > (0.24 if now - began > self.LONG else self.PAUSE):
-                talking = self.user_talking = False
-                await go(b"")
+                self.saying = self.user_talking = False
+                await self._go(b"")
         self.mic_level = 0
 
 

@@ -183,3 +183,19 @@ def test_what_is_a_promise(said, owes):
 def test_the_user_outranks_the_lab():
     from realtalk import computer, engine
     assert "never overrules the user" in engine.PERSONA and "which profile or account" in engine.PERSONA and "which profile or account" in computer.SPEC
+
+
+@pytest.mark.parametrize("said,acts", [("Stop. Take me to the harbour, please.", True), ("תעצור, תפתח לי את הרשימה", True), ("Stop!", False), ("תעצור הכל עכשיו", False)])
+async def test_stop_and_something_new_in_one_breath(e, said, acts):
+    """The answer to the sentence had begun before its words were known. The stop in it threw away what the same sentence asked for."""
+    did = []
+
+    async def run(name, args): did.append(name); return {"ok": True, "text": "done"}
+    e.tools.run = run; e.verdict = "done"
+    e.heard["u1"] = ""; e.verdicts["u1"] = asyncio.get_running_loop().create_future(); e.last_turn = "u1"
+    await e._take({"type": "response.created", "response": {"id": "r1"}})
+    await e._heard("u1", said)
+    await e._run_tools(reply(calls=[("quick", {"action": "heart"})])["output"], "r1")
+    assert did == (["quick"] if acts else [])
+    did.clear(); e.begun["r0"] = 0; e.halts = max(e.halts, 1)
+    await e._run_tools(reply(calls=[("quick", {"action": "heart"})])["output"], "r0"); assert did == []             # what was asked for before the stop stays stopped

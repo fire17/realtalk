@@ -42,6 +42,11 @@ def stops(text: str) -> bool:
     return any(STOP.search(part) and (len(part.split()) <= 3 or len(part.split()) <= 8 and ALL.search(part)) for part in re.split(r"[.,!?;:\n]+", text))
 
 
+def and_then(text: str) -> bool:
+    """"Stop, take me home": it ends what is going on, and asks for something."""
+    return any(len(part.split()) > 1 and not STOP.search(part) for part in re.split(r"[.,!?;:\n]+", text))
+
+
 def everything(text: str) -> bool:
     """Stop, and also what runs in the background."""
     return bool(re.search(r"הכל|הכול|\b(everything|all of it|all)\b|ברקע|background", text, re.I))

@@ -416,3 +416,18 @@ async def test_an_older_keeper_cannot_open_it_either(world):
     p.stdin.write((json.dumps({"profile": {"name": "old"}, "mode": "talk", "turns": [], "known": [], "version": "1"}) + "\n").encode()); await asyncio.sleep(2)
     assert world.light.read_text() == "off" and world.ai.lines[-1]["audio"] == 0
     p.stdin.close(); await asyncio.wait_for(p.wait(), 5)
+
+
+async def test_a_dictated_sentence_ends_when_the_microphone_is_closed_in_it(world):
+    """The light went out in the middle of a sentence: it never ended, its words did not come, and a new version waited for ever for a quiet moment."""
+    import shutil
+    for v in ("9.1", "9.2"):
+        shutil.copytree(ROOT / "realtalk", world.home / "releases" / v / "realtalk", ignore=shutil.ignore_patterns("__pycache__"))
+        (world.home / "releases" / v / "changes.jsonl").write_text(json.dumps({"version": v}) + "\n")
+    link = world.home / "releases" / "current"; link.symlink_to("9.1")
+    a = await world.app("notes").open(); a.do("mode", mode="dictate"); await a.until(lambda r: r["is"] == "mic" and r["open"]); n = a.mark()
+    with open(world.mic, "ab") as fh: fh.write(speech() + bytes(480000))
+    await a.until(lambda r: r["is"] == "user" and r["text"], since=n); world.light.write_text("off")
+    assert (await a.until(lambda r: r["is"] == "user" and r["done"], since=n, secs=3))["text"].startswith("sentence 0")
+    n = a.mark(); link.unlink(); link.symlink_to("9.2")
+    assert (await a.until(lambda r: r["is"] == "ready", since=n))["version"] == "9.2" and world.light.read_text() == "off"
