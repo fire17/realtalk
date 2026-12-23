@@ -644,7 +644,7 @@ class Main(Screen):
             self.add(Line("", DIM, d["text"], {"error": STOP, "warn": HOLD}.get(d["level"], DIM), self.flip))
         elif kind == "restart":
             self.restart = True
-            self.run_worker(self.action_quit())
+            self.run_worker(self.action_quit("restart"))
         elif kind == "cleared":
             for line in list(self.query(Line)):
                 line.remove()
@@ -1144,11 +1144,17 @@ class Main(Screen):
             await self.engine.tools.quick.run("clipboard_copy", [picked])
             self.clear_selection()
             self.engine.note("copied")
-        else:
-            await self.action_quit()
+        elif time.monotonic() - self.leave_at < 4:
+            await self.action_quit("Ctrl+C twice")
+        else:                                              # somebody who wanted to copy closed the whole thing, and did not know why it was gone
+            self.leave_at = time.monotonic()
+            self.notify("Nothing is selected, so nothing was copied. Press Ctrl+C again to close realtalk.", severity="warning", timeout=4)
 
-    async def action_quit(self) -> None:
+    leave_at = 0.0
+
+    async def action_quit(self, how: str = "Ctrl+Q or /quit") -> None:
         self.closing = True
+        self.app.how = how
         self.server.close()
         try:
             await asyncio.wait_for(self.engine.close(), 0.5)
@@ -1159,6 +1165,7 @@ class Main(Screen):
 
 class RealTalk(App):
     broke: collections.deque = collections.deque(maxlen=30)
+    how = ""                                              # how it was closed
 
     def _handle_exception(self, error: Exception) -> None:
         """One thing on the screen that fails is reported, and the rest goes on. Only if it fails without end does the screen start anew."""

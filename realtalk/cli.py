@@ -50,6 +50,7 @@ Any time:
   realtalk sound [at HH:MM:SS | replay FILE…]   the sound it kept, if you want that (keep_sound), to find out what went wrong
   realtalk errors [test]       what went wrong inside realtalk itself. The listener in the setting errors_to gets it by itself
   realtalk changes             what is new, version by version
+  realtalk ship NEWS [--stable]   for whoever builds it: test, check, commit, tag, push, and into the open window
   realtalk asks                what was asked for, and where each thing stands
   realtalk asks add TEXT | ID done|ready|working|open [NOTE]
   realtalk ways [tidy | forget NAME]   what it has learned to do in apps, and how fast
@@ -363,7 +364,7 @@ def start(flags: list[str]) -> int:
     except Exception as why:                                       # it went down whole: it comes back by itself, with the same conversation
         health.report(why, "the program", healed="I started again")
     again = how in ("restart", "again")
-    config.append("life.jsonl", {"t": config.now_ms(), "what": "ended", "how": str(how or "closed by the user")})
+    config.append("life.jsonl", {"t": config.now_ms(), "what": "ended", "how": str(how or app.how or "closed")})
     if how == "again":
         tries = int(os.environ.get("REALTALK_TRIES", "0")) + 1 if time.monotonic() - began < 60 else 1
         os.environ["REALTALK_TRIES"] = str(tries)
@@ -420,6 +421,9 @@ def main() -> None:
             code = 0
     elif cmd == "web":
         code = browse(rest)
+    elif cmd == "ship":
+        from . import ship
+        code = ship.ship(rest)
     elif cmd == "sound":
         code = sounds(rest)
     elif cmd == "doc":

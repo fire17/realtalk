@@ -1,5 +1,5 @@
 """The wake word "Jessica", heard entirely on this Mac. Runs the openWakeWord pipeline (two small shared networks
-and fire17's own jessica3 model) directly on onnxruntime."""
+and a model of the word itself) directly on onnxruntime."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,6 +12,9 @@ STEP = 1280          # 80 ms at 16 kHz
 
 class Wake:
     def __init__(self):
+        if missing := [n for n in ("melspectrogram.onnx", "embedding_model.onnx", "jessica3.onnx") if not (MODELS / n).exists()]:
+            from .quick import Refused
+            raise Refused(f"the wake word needs its models, and they do not come with realtalk: put {', '.join(missing)} into {MODELS}. The first two are in the releases of openWakeWord; the third is a word trained with it")
         import onnxruntime as ort
         o = ort.SessionOptions()
         o.intra_op_num_threads = o.inter_op_num_threads = 1

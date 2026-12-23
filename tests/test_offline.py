@@ -458,9 +458,18 @@ async def test_only_thinking_models_get_an_effort(e):
 
 # ── the wake word ────────────────────────────────────────────────────────────
 
+async def test_without_its_models_the_wake_word_says_what_is_missing(monkeypatch, tmp_path):
+    from realtalk import wake
+    monkeypatch.setattr(wake, "MODELS", tmp_path)
+    with pytest.raises(Exception, match="needs its models"):
+        wake.Wake()
+
+
 def test_jessica_is_heard_and_other_words_are_not():
     import subprocess
-    from realtalk.wake import Wake
+    from realtalk.wake import MODELS, Wake
+    if not (MODELS / "jessica3.onnx").exists():
+        pytest.skip("the models of the wake word do not come with realtalk")
     wake = Wake()
 
     def score(text, voice="Samantha"):

@@ -8,6 +8,23 @@ the bigger work.
 
 macOS only for now. Linux and Windows: [docs/PORTING.md](docs/PORTING.md).
 
+## Install
+
+You need macOS 14 or newer, [uv](https://docs.astral.sh/uv/), Xcode's command line tools (`xcode-select --install`) and a ChatGPT login in the Codex CLI (`codex login`).
+
+```bash
+git clone https://github.com/fire17/realtalk && cd realtalk
+uv sync && native/build.sh
+mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/realtalk" ~/.local/bin/realtalk
+realtalk doctor          # what is still missing
+realtalk
+```
+
+For the bigger work in the background you also need [Claude Code](https://claude.com/claude-code). Every version is a tag, and the stable ones are [releases](https://github.com/fire17/realtalk/releases);
+what is new in each is in [CHANGELOG.md](CHANGELOG.md).
+
+## Start
+
 ```bash
 realtalk            # start talking; it continues the last conversation
 realtalk --new      # a clean conversation
@@ -171,7 +188,7 @@ tests/screen.sh                         # the real screen in a private tmux
 | `sound.py` | the sound it keeps, if you want that, and trying a repair on it |
 | `voice.py` | taking its own voice out of the microphone, and telling whether you are talking over it |
 | `script.py`, `jobs.py` | the script language and what it learned, and work in the background |
-| `live.py`, `changes.py` | new code into a running realtalk, and what is new in each version |
+| `live.py`, `changes.py`, `ship.py` | new code into a running realtalk, and what is new in each version, and shipping one |
 | `health.py` | errors: healing, writing down, and sending them to whoever repairs realtalk |
 | `asks.py` | the list of what you asked for |
 | `ways.py` | learning short ways, and tidying them |
