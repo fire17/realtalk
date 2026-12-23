@@ -1,4 +1,5 @@
 """The real model merging what was learned into general ways. Silent, and nothing on this Mac is touched."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, json, os, sys, tempfile, time
 from pathlib import Path
 

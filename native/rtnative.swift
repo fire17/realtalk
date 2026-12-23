@@ -6,6 +6,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import CoreAudio
 import CoreGraphics
 
 setvbuf(stdout, nil, _IONBF, 0)
@@ -398,6 +399,28 @@ func element(_ o: [String: Any]) throws -> Element {
     return e
 }
 
+/// The programs whose sound comes out of this Mac now. Only who, never what: that needs no permission.
+func whoPlays() -> [[String: Any]] {
+    guard #available(macOS 14.2, *) else { return [] }
+    func at(_ s: AudioObjectPropertySelector) -> AudioObjectPropertyAddress { AudioObjectPropertyAddress(mSelector: s, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain) }
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    var list = at(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &size) == 0, size > 0 else { return [] }
+    var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(system, &list, 0, nil, &size, &ids) == 0 else { return [] }
+    return ids.compactMap { id in
+        var on: UInt32 = 0, pid: pid_t = 0, n = UInt32(4)
+        var a = at(kAudioProcessPropertyIsRunningOutput)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &n, &on) == 0, on != 0 else { return nil }
+        a = at(kAudioProcessPropertyPID); n = 4
+        AudioObjectGetPropertyData(id, &a, 0, nil, &n, &pid)
+        var bundle: Unmanaged<CFString>?
+        a = at(kAudioProcessPropertyBundleID); n = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        AudioObjectGetPropertyData(id, &a, 0, nil, &n, &bundle)
+        return ["pid": Int(pid), "bundle": bundle?.takeRetainedValue() as String? ?? ""]
+    }
+}
+
 func handle(_ o: [String: Any]) throws -> [String: Any] {
     switch str(o, "op") ?? "" {
     case "ping": return [:]
@@ -431,6 +454,7 @@ func handle(_ o: [String: Any]) throws -> [String: Any] {
     case "apps":
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         return ["apps": apps.map { ["name": appName($0), "path": $0.bundleURL?.path ?? "", "hidden": $0.isHidden, "front": $0.isActive] as [String: Any] }]
+    case "playing": return ["apps": whoPlays()]
     case "clipboard":
         let pb = NSPasteboard.general
         let types = (pb.types ?? []).map(\.rawValue)

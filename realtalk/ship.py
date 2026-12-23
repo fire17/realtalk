@@ -32,9 +32,25 @@ def private_words() -> list[str]:
         return []
 
 
+def runs(text: str) -> set[tuple]:
+    """Every few words in a row: four when there is Hebrew in them, seven when it is only English, where people say the same things."""
+    w = re.findall(r"[א-ת]+|[a-z]+", text.lower())
+    return {tuple(w[i:i + 4]) for i in range(len(w) - 3) if sum(bool(re.match("[א-ת]", x)) for x in w[i:i + 4]) > 2} | {tuple(w[i:i + 7]) for i in range(len(w) - 6)}
+
+
+def spoken() -> set[tuple]:
+    """What the user really said, on this Mac. A test needs sentences, and it is easy to take one of theirs; those are theirs, and stay here."""
+    from . import hearing
+    prompt = config.Settings().transcribe_prompt               # the transcriber sometimes writes down its own instructions; those are ours
+    said = [r["text"] for r in config.rows("history.jsonl") if r.get("who") in ("user", "aside") and r.get("text") and not hearing.not_speech(r["text"], prompt)]
+    asks = ROOT / "docs" / "ASKS.md"
+    said += [x for x in asks.read_text(encoding="utf-8").splitlines() if x.startswith(">")] if asks.exists() else []
+    return set().union(*map(runs, said)) if said else set()
+
+
 def found() -> list[str]:
     """What is in the files that would go out and should not be."""
-    out, words = [], private_words()
+    out, words, theirs = [], private_words(), spoken()
     for name in git("ls-files", "-co", "--exclude-standard", "-z").split("\0"):
         file = ROOT / name
         if not name or name == "uv.lock" or not file.is_file():
@@ -46,8 +62,34 @@ def found() -> list[str]:
             continue
         for what, rule in SECRETS.items():
             out += [f"{name}:{text.count(chr(10), 0, m.start()) + 1}: {what}" for m in re.finditer(rule, text)]
+        out += [f"{name}:{i}: something the user said" for i, x in enumerate(text.splitlines(), 1) if theirs and any(runs(part) & theirs for part in re.split(r'["`]', x))]
         out += [f"{name}:{text.lower().count(chr(10), 0, text.lower().index(w.lower())) + 1}: a private word" for w in words if w.lower() in text.lower()]
     return out
+
+
+def keep(version: str) -> None:
+    """This version as a folder of its own, whole. Apps run it from there (engine_host.py), so they never meet a file that is being changed."""
+    import io
+    import os
+    import shutil
+    import tarfile
+    home = config.HOME / "releases"
+    to, tmp = home / version, home / f".{version}.new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, mode=0o700)
+    data = subprocess.run(["git", "-C", str(ROOT), "archive", f"v{version}"], capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(data)) as t:
+        t.extractall(tmp, filter="data")
+    shutil.copytree(ROOT / "native" / "bin", tmp / "native" / "bin")
+    shutil.rmtree(to, ignore_errors=True)
+    tmp.rename(to)
+    link = home / ".current.new"
+    link.unlink(missing_ok=True)
+    link.symlink_to(to.name)
+    os.replace(link, home / "current")                     # from one moment to the next, never half
+    old = sorted((d for d in home.iterdir() if d.is_dir() and not d.is_symlink() and not d.name.startswith(".")), key=lambda d: d.stat().st_mtime)
+    for d in old[:-4]:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def notes() -> str:
@@ -63,8 +105,8 @@ def ship(rest: list[str]) -> int:
         print("Not shipped. This must not get out:\n  " + "\n  ".join(bad[:20]), file=sys.stderr)
         return 1
     print("testing…", flush=True)
-    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "--tb=line"], cwd=ROOT, capture_output=True, text=True)
-    last = (p.stdout.strip().splitlines() or ["no tests ran"])[-1]
+    p = subprocess.run([sys.executable, "-m", "pytest", "--tb=line"], cwd=ROOT, capture_output=True, text=True)
+    last = next((x for x in reversed(p.stdout.splitlines()) if "passed" in x), "no tests ran").strip("= ")
     if p.returncode:
         print("Not shipped, the tests fail:\n" + "\n".join(x for x in p.stdout.splitlines() if x.startswith(("FAILED", "ERROR")))[:1500], file=sys.stderr)
         return 1
@@ -80,6 +122,7 @@ def ship(rest: list[str]) -> int:
     git("add", "-A")
     git("commit", "-qm", f"{version}: {news}")
     git("tag", "-a", f"v{version}", "-m", news)
+    keep(version)
     print(f"{version}: {last}, committed and tagged")
     if git("remote", check=False):
         git("push", "-q", "--follow-tags", "origin", "HEAD")

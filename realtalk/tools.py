@@ -53,7 +53,7 @@ def specs(settings, harnesses=()) -> list[dict]:
                 "asked": {"type": "boolean"}}, ["way", "params"])] if ways.load() else []),
         _fn("computer", computer.SPEC,
             {"action": _s("what to do", enum=list(computer.ACTIONS)), "app": _s("the app"), "target": _s("a control's number, or the words on it"), "text": _s("for type"),
-             "replace": {"type": "boolean"}, "enter": {"type": "boolean", "description": "for type: press return after it"}, "way": _s("for scroll", enum=["down", "up", "left", "right"]), "amount": _s("for scroll", enum=["little", "page", "end"]), "until": _s("for scroll: words to look for"), "asked": {"type": "boolean", "description": "the user asked for exactly this press"}, "keys": _s("for key"), "times": {"type": "integer"},              "path": {"type": "array", "items": {"type": "string"}, "description": "for menu"}}, ["action"]),
+             "replace": {"type": "boolean"}, "enter": {"type": "boolean", "description": "for type: press return after it, in the same action. A ⏎ at the end of the text does the same"}, "way": _s("for scroll", enum=["down", "up", "left", "right"]), "amount": _s("for scroll", enum=["little", "page", "end"]), "until": _s("for scroll: words to look for"), "asked": {"type": "boolean", "description": "the user asked for exactly this press"}, "keys": _s("for key"), "times": {"type": "integer"},              "path": {"type": "array", "items": {"type": "string"}, "description": "for menu"}}, ["action"]),
         _fn("clipboard", "The user's clipboard and its history. get_last returns what the user copied most recently, list_last the last n items as short "
             "snippets, search finds an older one by a word, save puts text on the clipboard and says what it replaced. "
             "Do not read clipboard content aloud unless the user asked for the content.",
@@ -78,7 +78,7 @@ def specs(settings, harnesses=()) -> list[dict]:
             "(few_words, speed, voice, volume = your own loudness from 0 to 1.5, apart from the Mac's, voice_on = off when the user wants you to go on without hearing you, on to hear you again, say_news = tell news aloud, checklist = the sidebar, hood = what is shown of your work: off, short, full, and the rest from settings).",
             {"what": _s("which", enum=["about", "asks", "changes", "errors", "settings", "set"]), "key": _s("for set"), "value": _s("for set")}, ["what"]),
         _fn("web", "One web page at a time, out of the user's sight: open it, look, read, click, type. A second or two each. open = `target` is an address, or words to search for. look = what is on it, each thing with its number (`target` = only what has these words). "
-            "read = the whole text of the article (`target` = an address, or several with spaces between them, all at once). click = a number or the words on it. type = `text` into the field `target`, enter=true to send it. scroll = `way`. back. "
+            "read = the whole text of the article (`target` = an address, or several with spaces between them, all at once). click = a number or the words on it. type = `text` into the field `target`; with ⏎ at its end, or enter=true, return is pressed in the same action. scroll = `way`. back. "
             "show = put this page (or the address or search words in `target`) in the user's own browser, in front of them, and go on there: when they say open, show me, or in my browser. A question about a page is not that; hide = take it back out of sight. Everything works the same in both. "
             "If a site does not open out of sight, use show if the user asked for that site. For more than two or three pages, or anything to be written, use `helper`.",
             {"action": _s("what to do", enum=list(web.ACTIONS)), "target": _s("an address, a number, or words"), "text": _s("for type"), "enter": {"type": "boolean"}, "way": _s("for scroll", enum=["down", "up", "end", "top"])}, ["action"]),
@@ -239,7 +239,10 @@ class Tools:
     _web = None
 
     async def t_web(self, a):
-        return await self.web.run(str(a.get("action") or "look"), str(a.get("target") or ""), str(a.get("text") or ""), bool(a.get("enter")), str(a.get("way") or "down"))
+        out = await self.web.run(str(a.get("action") or "look"), str(a.get("target") or ""), str(a.get("text") or ""), bool(a.get("enter")), str(a.get("way") or "down"))
+        if self.web.state()["place"] == "hidden" and a.get("action") not in ("read", "close", "hide") and isinstance(out, str):
+            out += "\n(Out of the user's sight: nothing of this is on their screen or can be heard. If they asked to open, see, watch or play it, it is not done until you call `show`. If they meant one thing out of this list, like a video or an article, `click` it first, then `show`: they want that, not the list.)"
+        return out
 
     async def t_helper(self, a):
         d, action, text, who = self.host.desk, a.get("action"), str(a.get("text") or "").strip(), str(a.get("who") or "").strip()

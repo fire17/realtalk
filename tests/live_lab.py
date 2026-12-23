@@ -1,4 +1,5 @@
 """Speech in, a separate process receives it, and its answer is spoken back. Silent. This is docs/EVENTS.md end to end."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace

@@ -1,8 +1,10 @@
 """The lab was deaf and did not know it, it took its own voice for the user's, and a message went to the wrong agent."""
 import asyncio
 import json
+import os
 import time
 import wave
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -126,15 +128,15 @@ def e():
 
 
 async def test_its_echo_after_it_has_finished_is_not_the_user(e, monkeypatch):
-    """"בסדר, אני אפתח את האתר עכשיו" came back a second later as if the user had said it."""
+    """"בסדר, אני אסדר את הרשימה עכשיו" came back a second later as if the user had said it."""
     now = config.now_ms()
-    monkeypatch.setattr(e, "past", lambda: [{"t": now - 2000, "who": "reply", "text": "בסדר, אני אפתח את האתר עכשיו."}, {"t": now - 1000, "who": "reply", "text": "yes"}])
+    monkeypatch.setattr(e, "past", lambda: [{"t": now - 2000, "who": "reply", "text": "בסדר, אני אסדר את הרשימה עכשיו."}, {"t": now - 1000, "who": "reply", "text": "yes"}])
     kept = []
     monkeypatch.setattr(e, "remember", lambda who, text, **k: kept.append((who, text)))
-    for item, text in (("a", "בסדר, אני אבטח את האתר עכשיו. Yes."), ("b", "תפתח את האתר של CNN בבקשה עכשיו")):
+    for item, text in (("a", "בסדר, אני אסתר את הרשימה עכשיו. Yes."), ("b", "תקרא את הרשימה של הקניות בבקשה עכשיו")):
         e.heard[item] = ""; e.verdicts[item] = asyncio.get_running_loop().create_future()
         await e._heard(item, text)
-    assert kept == [("user", "תפתח את האתר של CNN בבקשה עכשיו")]
+    assert kept == [("user", "תקרא את הרשימה של הקניות בבקשה עכשיו")]
 
 
 async def test_when_it_keeps_hearing_itself_the_lab_is_told(e, monkeypatch):
@@ -225,3 +227,55 @@ def test_the_same_sound_can_be_tried_again(monkeypatch):
         r.began += 1
     files = sorted(sound.folder().glob("*.wav"))
     assert files
+
+
+def spoken(voice_, text="Take the second street on the left and then go on until you see the river"):
+    import subprocess, tempfile
+    f = tempfile.mktemp(suffix=".wav")
+    subprocess.run(["/usr/bin/say", "-v", voice_, "-o", f, "--data-format=LEI16@24000", text], check=True)
+    d = Path(f).read_bytes()[4096:]; os.unlink(f)
+    return d
+
+
+def test_how_high_a_voice_is():
+    from realtalk.voice import pitch
+    t = np.arange(48000) / 24000
+    for hz in (90, 120, 200, 300):
+        x = sum(np.sin(2 * np.pi * hz * k * t) / k for k in range(1, 9))
+        assert abs(pitch((x / abs(x).max() * 9000).astype("<i2").tobytes()) - hz) < hz * .03
+    assert pitch(bytes(96000)) == 0 and pitch(b"") == 0 and pitch((np.random.default_rng(1).normal(0, 3000, 48000)).astype("<i2").tobytes()) == 0
+    low, high = pitch(spoken("Daniel")), pitch(spoken("Samantha"))
+    assert 70 < low < 150 < 160 < high < 260
+
+
+async def test_a_film_on_the_same_mac_is_not_the_user(tmp_path):
+    """A video was playing, its narrator said a sentence, and realtalk answered it."""
+    from realtalk import audio, config
+    from realtalk.engine import Engine
+    from realtalk.voice import pitch
+    e = Engine(silent=True, muted=False, mic=True); sent, playing = [], []
+
+    async def send(kind, **d): sent.append((kind, d)); return True
+
+    async def call(op, timeout=5, **a):
+        assert op == "playing"; return {"apps": [{"pid": 77, "bundle": b} for b in playing]}
+    e.send = send; e.native = type("N", (), {"call": staticmethod(call)})(); e.connected = True
+
+    async def says(who, item, text):
+        await e._take({"type": "input_audio_buffer.speech_started", "item_id": item}); d = spoken(who); e.lately.clear()
+        for i in range(0, len(d), audio.MS * audio.CHUNK_MS): e.lately.append((time.monotonic(), d[i:i + audio.MS * audio.CHUNK_MS]))
+        await e._take({"type": "input_audio_buffer.committed", "item_id": item}); n = len(sent)
+        await e._take({"type": "conversation.item.input_audio_transcription.completed", "item_id": item, "transcript": text})
+        return [r for r in config.rows("history.jsonl") if r.get("text") == text][-1]["who"], [k for k, _ in sent[n:]]
+    playing[:] = ["com.google.Chrome.helper"]
+    assert (await says("Samantha", "a0", "it knows nothing yet about him"))[0] == "user"                      # in doubt it is the user
+    playing[:] = ["", "com.apple.CoreSpeech"]                                                               # these always are
+    for i in range(3): assert (await says("Daniel", f"b{i}", f"this is really me, number {i}"))[0] == "user"
+    assert len(e.whose.heard) == 3 and json.loads(config.path("voice.json").read_text()) == {"pitch": e.whose.heard}
+    assert (await says("Samantha", "c", "somebody else in the room"))[0] == "user"                          # nothing is playing: a guest may talk to it
+    e.whose.heard = e.whose.heard[:3]
+    playing[:] = ["com.google.Chrome.helper"]
+    who, did = await says("Samantha", "d", "the narrator of a film"); assert who == "noise" and "conversation.item.delete" in did
+    assert (await says("Daniel", "f", "but this is me over the film"))[0] == "user" and len(e.whose.heard) == 3
+    assert "Chrome" in [r for r in config.rows("history.jsonl") if r.get("text") == "the narrator of a film"][-1]["why"]
+    for t in list(e.jobs): t.cancel()

@@ -1,5 +1,6 @@
 """A task with the real model, on a pretend Mac: read articles in a browser that first asks for a profile, and write
 about them in a document. The user says "okay" in the middle, and later stops it; the lab says "go on" after the stop."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, sys, tempfile, time
 from pathlib import Path
 

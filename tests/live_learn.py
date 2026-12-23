@@ -1,4 +1,5 @@
 """The real model learning in a pretend chat app (nothing on this Mac is touched): the second time must be much shorter."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, json, os, sys, tempfile, time
 from pathlib import Path
 

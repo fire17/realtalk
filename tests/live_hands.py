@@ -1,4 +1,5 @@
 """Every way of acting on a real window: one of our own, for a few seconds. It moves the mouse and takes the keyboard, so it only runs when nobody has touched the Mac for two minutes (or with --now)."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 

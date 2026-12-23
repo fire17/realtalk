@@ -60,7 +60,7 @@ def about_us(text: str) -> bool:
 
 # after "do not listen for a moment": the words that call it back
 BACK = re.compile(r"(תקשיב|תקשיבי|תקשיבו)( \w+){0,2} (לי|לנו|שוב|עכשיו|אלי|אליי|אלינו)|(תחזור|תחזרי|חזור|חזרי|תמשיך|תמשיכי)( \w+){0,2} (להקשיב|אלי|אליי|אלינו)|(אתה|את) (שומע|שומעת|איתי|איתנו|מקשיב|מקשיבה)|"
-                  r"\blisten( \w+){0,2} (me|us|again|now)\b|\b(start|keep|resume) listening\b|\bare you (there|listening|with (me|us))\b|\b(do|can) you hear (me|us)\b|\bcome back\b")
+                  r"\b(תתחיל|תתחילי|תמשיך|תמשיכי|תחזור|תחזרי|אפשר|תוכל|תוכלי) (שוב )?להקשיב\b|\blisten( \w+){0,2} (me|us|again|now)\b|\b(start|keep|resume) listening\b|\bare you (there|listening|with (me|us))\b|\b(do|can) you hear (me|us)\b|\bcome back\b")
 NAMES = re.compile(r"^(היי |hey |הי )?(ג ני|גני|גיני|ג יני|genie|jenny|jeanie|realtalk|real talk|ריל טוק|ריאל טוק|jessica|ג סיקה)$")
 
 

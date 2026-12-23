@@ -1,6 +1,5 @@
 """Tests never touch the Mac they run on. One once set the real volume to 30 on every run, for an hour."""
 import os
-import stat
 import tempfile
 from pathlib import Path
 
@@ -8,14 +7,7 @@ import pytest
 
 os.environ["REALTALK_HOME"] = tempfile.mkdtemp(prefix="realtalk-test-")        # before anything of realtalk is imported
 
-SHIM = Path(tempfile.mkdtemp(prefix="realtalk-shim-"))
-ASKED = SHIM / "asked.txt"
-for name in ("osascript", "open", "afplay", "say", "screencapture", "pbcopy", "pmset", "launchctl", "killall", "pkill", "shortcuts", "networksetup", "defaults"):
-    (SHIM / name).write_text(f'#!/bin/bash\necho "{name} $*" >> "{ASKED}"\n')
-    (SHIM / name).chmod(stat.S_IRWXU)
-# `say -o FILE` writes a sound file and plays nothing; two tests need a voice to listen to
-(SHIM / "say").write_text(f'#!/bin/bash\nfor a in "$@"; do [ "$a" = -o ] && exec /usr/bin/say "$@"; done\necho "say $*" >> "{ASKED}"\n')
-os.environ["PATH"] = f"{SHIM}:{os.environ['PATH']}"                             # child processes get it too
+from shims import ASKED                                                         # child processes get it too
 
 
 @pytest.fixture

@@ -123,7 +123,7 @@ def test_it_takes_in_new_code_while_running(tmp_path):
 
 
 @pytest.mark.parametrize("text,saying,more,ignored", [
-    ("Come, לא עשיתי שום דבר.", "אני כאן. לא עשיתי שום דבר, ואני מחכה", True, True), ("אני כאן מחד.", "כן. אני כאן ומחכה בשקט", True, True), ("עקותו, אני לא מת", "הכול טוב. אני לא מתקן שום דבר", True, True),
+    ("Come, לא נגעתי בכלום.", "אני כאן. לא נגעתי בכלום, ואני מחכה", True, True), ("אני כאן מחד.", "כן. אני כאן ומחכה בשקט", True, True), ("עקור, אני לא מתק", "הכול טוב. אני לא מתקן שום דבר", True, True),
     ("Hi.", "כן, אני מבין למה זה קורה", True, True), ("Nice.", "The sky is blue because", True, True), ("כן", "המעבדה כבר שמעה את זה", True, True),
     ("רגע", "המעבדה כבר שמעה את זה", True, False), ("Stop.", "The sky is blue because", True, False), ("תעצור שנייה", "המעבדה כבר שמעה", True, False), ("no, the other one", "I opened the other one", True, False),
     ("כן", "אתה רוצה שאמחק את זה?", False, False), ("the big one", "Do you want the small one or the big one?", False, False),

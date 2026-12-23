@@ -92,30 +92,60 @@ def letter(row: dict) -> str:
             f"\nThe code is in {HERE.parent}. Find the cause, cover it with a test, run all the tests, then push it into the running program: realtalk update \"what is repaired, in one sentence\". All errors: realtalk errors.")
 
 
-async def deliver(send, to=lambda: "") -> None:
-    """Goes round while realtalk is open. `send(name, text)` puts it into that listener's own conversation, or raises."""
+def _from_apps(was: float) -> float:
+    """What engines inside other apps wrote into the same list (engine_host.tell_lab). They are other processes, so it is read, when it changed."""
+    try:
+        at = path("errors.jsonl").stat().st_mtime
+    except OSError:
+        return was
+    if at != was:
+        for r in rows("errors.jsonl", 60):
+            s = seen.get(r.get("id"))
+            if r.get("app") and now_ms() - r["t"] < 86_400_000 and (s is None or r["t"] > s["last"]):
+                seen[r["id"]] = {**r, "count": (s or {}).get("count", 0) + 1, "sent": (s or {}).get("sent", 0), "shown": r["t"]}
+    return at
+
+
+def _sent_before() -> None:
     try:
         for sign, sent in json.loads(path("errors-sent.json").read_text(encoding="utf-8")).items():
             seen.setdefault(sign, {"id": sign, "count": 0, "first": sent, "shown": 0, "last": 0})["sent"] = sent
     except (OSError, ValueError):
         pass
+
+
+async def _round(send, name: str) -> bool:
+    for row in [r for r in list(seen.values()) if r["last"] > r["sent"] and now_ms() - r["sent"] > AGAIN * 1000 and r.get("what")][:3]:
+        try:
+            await send(name, letter(row))
+        except Exception:
+            return False                           # it cannot take it now; nothing is lost
+        row["sent"] = now_ms()
+        write_private(path("errors-sent.json"), json.dumps({k: v["sent"] for k, v in seen.items() if v["sent"]}))
+    return True
+
+
+async def deliver_once(send, name: str) -> bool:
+    """For an engine inside an app, while the main realtalk is closed."""
+    _sent_before()
+    _from_apps(0)
+    return await _round(send, name) if name else False
+
+
+async def deliver(send, to=lambda: "") -> None:
+    """Goes round while realtalk is open. `send(name, text)` puts it into that listener's own conversation, or raises."""
+    _sent_before()
     for r in rows("errors.jsonl", 40):             # what was not sent before the last end
         s = seen.get(r["id"])
         if (s is None or not s["sent"]) and now_ms() - r["t"] < 86_400_000:
             seen[r["id"]] = {**r, "sent": 0, "shown": r["t"]}
+    looked = 0.0
     while True:
         await asyncio.sleep(1.5)
+        looked = _from_apps(looked)
         name = to()
-        if not name:
-            continue
-        for row in [r for r in list(seen.values()) if r["last"] > r["sent"] and now_ms() - r["sent"] > AGAIN * 1000 and r.get("what")][:3]:
-            try:
-                await send(name, letter(row))
-            except Exception:
-                await asyncio.sleep(20)            # it cannot take it now; nothing is lost
-                break
-            row["sent"] = now_ms()
-            write_private(path("errors-sent.json"), json.dumps({k: v["sent"] for k, v in seen.items() if v["sent"]}))
+        if name and not await _round(send, name):
+            await asyncio.sleep(20)
 
 
 def lines(last: int = 20) -> str:

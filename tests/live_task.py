@@ -1,4 +1,5 @@
 """The real model using real apps. Usage: live_task.py "what to do" [seconds]. Silent; prints every step."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, sys, tempfile, time
 from pathlib import Path
 

@@ -9,6 +9,7 @@ import base64
 import collections
 import ctypes
 import json
+import os
 import re
 import time
 import uuid
@@ -17,8 +18,9 @@ import websockets
 
 from . import agents, asks, audio, auth, changes, events, grow, health, helper, hearing, live, praise, sound, trace, voice, web        # live from the start: it has to know which files are the running ones
 from .camera import Camera
-from .config import Settings, append, now_ms, path, rows
+from .config import Settings, append, now_ms, path, rows, write_private
 from .desk import Desk
+from .ear import Ear
 from .native import Native, NativeError
 from .quick import Refused, execute, set_caps
 from .tools import Tools, specs
@@ -112,7 +114,9 @@ class Engine:
         self.interrupted: set[str] = set()   # replies paused mid-word while we find out whether something was really said
         self.sound = sound.Recorder(lambda: self.settings.keep_sound and not self.muted and not self.soft, lambda: self.settings.sound_mb)
         self.begun: dict[str, int] = {}      # answers, and how often the user had said stop when each began
-        self.echoes: dict[str, float] = {}   # what was heard while we spoke and was only our own voice
+        self.echoes: dict[str, tuple] = {}   # what was heard and was not the user, by its sound: our own voice, or a film
+        self.lately: collections.deque = collections.deque(maxlen=20_000 // audio.CHUNK_MS)      # the last seconds as they were heard, in memory only
+        self.heights: dict[str, tuple] = {}  # how high the voice was in what is being written down, and whether nothing else made sound
         self.verdicts: dict[str, asyncio.Future] = {}     # what the user said → was it really said
         self.answering: dict[str, str] = {}               # response → the turn it answers, when the server started it by itself
         self.last_turn = ""
@@ -282,6 +286,8 @@ class Engine:
         """What it is doing right now, in words, and the kind of moment it is."""
         if not self.connected:
             return "connecting", "off"
+        if self.yielded:
+            return f"{self.yielded} has the microphone", "hold"
         if self.speaker.speaking:
             return "talking", "talk"
         if self.hold:
@@ -315,7 +321,7 @@ class Engine:
         return await self.send("conversation.item.create", item={"type": "message", "role": role, "content": content, **more})
 
     async def respond(self, **response) -> None:
-        if self.active or self.asked:
+        if self.active or self.asked or self.yielded:      # an app has the microphone: two voices in one room would only talk to each other
             self.want = response
             return
         self.asked = True
@@ -365,6 +371,11 @@ class Engine:
     lining = ""                         # open, ended, or old: opened by code from before an update
     working = 0                         # tools running now
     work: dict | None = None            # what was started in apps and is not known to be finished (upkeep.py)
+    whose = None                        # voice.Whose: how high the user speaks
+    ear = None                          # ear.Ear: our place in the line for the microphone of this Mac
+    ear_at = 0.0
+    yielded = ""                        # which app has the microphone now, when it is not us
+    talk_began = 0.0
     itself: list = []                   # when it heard its own voice, lately
     web_at = 0.0                        # when it was last looked whether the Chrome out of sight is still needed
     halts = 0                           # how often the user said stop
@@ -379,11 +390,14 @@ class Engine:
         events.is_open = lambda agent: (a := self.desk.agents.get(agent)) is not None and a.live
         health.note = lambda *a: self.note(*a)
         self.desk.stepped = lambda *a: self._stepped(*a)
+        if self.ear is None and self.use_mic:
+            self.ear = Ear("realtalk", last=True)
+            self.ear.take()
         if self.mic.canceller is not None:
             self.mic.canceller.keep = lambda *a: self.sound.add(*a)
         make = {"the clock": lambda: self._tick(), "the clipboard": lambda: self.tools.watch_clipboard(), "the listeners": lambda: self._watch_listeners(), "the files": lambda: self.view.watch_files(),
                 "delivering what you say": lambda: events.deliver_forever(lambda *a: self.note(*a), lambda *a: self._to_agent(*a)),
-                "the agents": lambda: self.desk.follow(lambda t: self._answered(t), lambda: self.hold or not self.connected),
+                "the agents": lambda: self.desk.follow(lambda t: self._answered(t), lambda: self.hold or not self.connected or bool(self.yielded)),
                 "sending errors": lambda: health.deliver(self._to_repairer, self._repairer)}
         if self.use_mic:
             make["the microphone"] = lambda: self._mic_pump()
@@ -545,7 +559,7 @@ class Engine:
                 self.emit("state")
         elif kind == "input_audio_buffer.speech_started":
             self.user_talking = True
-            self.last_activity = time.monotonic()
+            self.last_activity = self.talk_began = time.monotonic()
             self.sound.mark("speech began", speaking=self.speaker.speaking)
             self.over = self.over_since if self.speaker.speaking and self.gate.open else None
             if self.settings.barge and self.speaker.speaking:
@@ -567,7 +581,12 @@ class Engine:
             part = self.mic.canceller.talker.person(self.over) if self.over is not None and self.mic.canceller is not None else 1.0
             self.over = None
             if part < voice.Talker.SOMEBODY:                   # it began while we spoke, and looked at as a whole it was only us
-                self.echoes[e["item_id"]] = round(part, 2)
+                self.echoes[e["item_id"]] = (round(part, 2), "our own voice, by its sound")
+                await self._judge(e["item_id"], False)
+                return
+            if from_ := await self._another_voice(e["item_id"]):
+                self.echoes[e["item_id"]] = (0, f"a voice from {from_}, by its sound")
+                self.note(f"that was {from_}, not you, so I did not answer it")
                 await self._judge(e["item_id"], False)
                 return
             self.spawn(self._no_verdict(e["item_id"]))
@@ -625,15 +644,22 @@ class Engine:
 
     async def _heard(self, item: str, text: str) -> None:
         self.heard.pop(item, None)
-        if (part := self.echoes.pop(item, None)) is not None:
-            self.sound.mark("heard", item=item, text=text, noise="our own voice, by its sound", person=part)
-            append("history.jsonl", {"t": now_ms(), "session": self.session_id, "who": "noise", "text": text, "why": "our own voice, by its sound"})
-            self._heard_itself(text)
+        if (known := self.echoes.pop(item, None)) is not None:
+            part, why = known
+            self.sound.mark("heard", item=item, text=text, noise=why, person=part)
+            append("history.jsonl", {"t": now_ms(), "session": self.session_id, "who": "noise", "text": text, "why": why})
+            if why.startswith("our own"):
+                self._heard_itself(text)
+            else:
+                await self.send("conversation.item.delete", item_id=item)              # the model is not to go by it either
             return
+        height, alone = self.heights.pop(item, (0.0, False))
         saying = [r for i, r in self.replies.items() if i in self.interrupted]
         more = bool(self.active) and self.active in {r["response"] for r in saying} or self.speaker.left_ms > 1200
         noise = hearing.not_speech(text, self.settings.transcribe_prompt) or (hearing.over_us(text, " ".join(r["text"] for r in saying), more) if saying else "") or hearing.echo_of(text, self._just_said())
         self.sound.mark("heard", item=item, text=text, noise=noise)
+        if height and alone and not noise and not self.soft and self.whose is not None and self.whose.learn(height):
+            write_private(path("voice.json"), json.dumps({"pitch": self.whose.heard}))
         if noise.startswith("our own"):
             self._heard_itself(text)
         await self._judge(item, not noise)
@@ -685,6 +711,28 @@ class Engine:
     def _just_said(self) -> str:
         """What it said aloud lately. Its echo can come back after it has finished."""
         return " ".join(r["text"] for r in self.past()[-8:] if r["who"] == "reply" and now_ms() - r["t"] < 20_000) + " " + " ".join(r["text"] for r in list(self.replies.values())[-3:])
+
+    async def _another_voice(self, item: str) -> str:
+        """The program that said this, if it cannot have been the user: something else is making sound, and the voice is not theirs."""
+        if self.mic is None or not self.lately:
+            return ""
+        try:
+            height = voice.pitch(b"".join(p for t, p in list(self.lately) if t >= self.talk_began - 0.5), audio.RATE)
+            got = await self.native.call("playing", timeout=1) if height else {}
+        except Exception:                                      # an old helper, or an old Mac: then everything heard is the user, as before
+            return ""
+        mine = {os.getpid(), getattr(getattr(self.speaker, "proc", None), "pid", 0), getattr(getattr(self.mic, "proc", None), "pid", 0)}
+        others = [a["bundle"] for a in got.get("apps") or [] if a["pid"] not in mine and a["bundle"] and not a["bundle"].startswith(("com.apple.CoreSpeech", "com.apple.audio", "com.apple.speech"))]
+        self.heights[item] = (height, not others)
+        if self.whose is None:
+            self.whose = voice.Whose(self._voice_known())
+        return "" if not others or self.whose.can_be(height) else {"google": "Chrome", "apple": others[0].split(".")[2] if others[0].count(".") > 1 else ""}.get(others[0].split(".")[1] if "." in others[0] else "", "") or others[0].split(".")[-1]
+
+    def _voice_known(self) -> list:
+        try:
+            return json.loads(path("voice.json").read_text(encoding="utf-8"))["pitch"]
+        except (OSError, ValueError, KeyError):
+            return []
 
     def _heard_itself(self, text: str) -> None:
         """Once is nothing. Three times in five minutes and something is wrong with the ear, and the lab is told without anybody complaining."""
@@ -1047,6 +1095,33 @@ class Engine:
         """The light on the Caps Lock key says whether the microphone is open. Only for a real microphone."""
         return self.settings.caps_gate and self.use_mic and type(self.mic) is audio.Mic
 
+    async def _mind_the_ear(self) -> None:
+        """Four times a second: is it our turn to listen? Whoever died with the microphone is found out here, too."""
+        if self.ear is None or time.monotonic() - self.ear_at < 0.25:
+            return
+        self.ear_at = time.monotonic()
+        who, dead = self.ear.look()
+        other = who["name"] if who and not who["mine"] and not who.get("last") else ""
+        if other and not self.yielded:
+            self.yielded = other
+            self.mic.switch(False)
+            self.user_talking, self.mic_level = False, 0
+            await self.stop()
+            self.note(f"{other} has the microphone. I am quiet until it lets go")
+            self.emit("state")
+        elif self.yielded and not other:
+            was, self.yielded = self.yielded, ""
+            if any(d.get("light") is False for d in dead) and self.gated and caps_is_on():
+                await self.set_muted(True, "an app went down with the light on")          # it had turned the light on, and could not turn it off again
+            self.mic.switch(not self.muted or self.wake is not None)
+            self.note(f"{was} let go of the microphone")
+            if self.want is not None and not self.active and not self.asked:
+                want, self.want = self.want, None
+                await self.respond(**want)
+            self.emit("state")
+        elif other:
+            self.yielded = other
+
     async def _light(self, on: bool) -> bool:
         """Turn the Caps Lock light on or off. False if it did not follow."""
         try:
@@ -1064,8 +1139,15 @@ class Engine:
             if why != "caps":
                 self.note("the mic stays closed, because its light is not on")
             return
+        if self.ear is not None and self.ear.last is not None:
+            if not on and self.yielded and why in ("key", "asked"):       # the user opens this one while an app has it: then it is this one they want to talk to
+                self.ear.last, self.yielded = False, ""
+                self.ear.take()
+            elif on and self.ear.name == "realtalk" and not self.ear.last:
+                self.ear.last = True
+                self.ear.take()
         changed, self.muted = on != self.muted, on
-        self.mic.switch(not on or self.wake is not None)
+        self.mic.switch((not on or self.wake is not None) and not self.yielded)
         if on and self.gated and caps_is_on():
             await self._light(False)
         if not changed:
@@ -1199,6 +1281,7 @@ class Engine:
             if self.gate.open != was:
                 self.sound.mark("talking over it" if self.gate.open else "no longer", score=round(self.mic.canceller.talker.score, 2))
             for chunk in chunks:
+                self.lately.append((time.monotonic(), chunk))
                 if self.connected:
                     await self._append(chunk)
                 else:
@@ -1260,6 +1343,7 @@ class Engine:
             await asyncio.sleep(0.05)
             self._revive()
             await self._unstick()
+            await self._mind_the_ear()
             await self._aware()
             word, kind = self.mood()
             trace.state("realtalk", status=word, color={"off": "#868a93", "talk": "#6fc9b8", "hold": "#e6c84f", "you": "#f0b35a", "stop": "#f07f6f"}[kind])
@@ -1410,6 +1494,8 @@ class Engine:
         for t in list(self.jobs):
             t.cancel()
         self.sound.end()
+        if self.ear is not None:
+            self.ear.leave()
         if self.ws is not None:
             await self.ws.close()
         if not self.desk.helping():

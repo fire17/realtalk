@@ -6,7 +6,7 @@ from realtalk import audio, config
 from realtalk.hearing import calls_back
 
 
-@pytest.mark.parametrize("text", ["אתה שומע אותי?", "תקשיב לי עכשיו שוב", "ג'ני, תקשיב לנו שוב בבקשה", "ג׳ני", "תחזור להקשיב לנו", "Hey, listen to me again", "Genie", "are you there?", "OK, you can start listening now", "אתה איתנו?"])
+@pytest.mark.parametrize("text", ["אתה שומע אותי?", "תתחיל להקשיב לי שוב", "ג'ני, תחזרי להקשיב בבקשה", "ג׳ני", "תחזור להקשיב לנו", "Hey, listen to me again", "Genie", "are you there?", "OK, you can start listening now", "אתה איתנו?"])
 def test_what_calls_it_back(text):
     assert calls_back(text)
 

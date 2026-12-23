@@ -107,6 +107,11 @@ C shows or hides the list of what you asked for. U shows what happens under the 
 One thing that fails never stops the rest: the line to OpenAI is opened again, a loop that dies is started again, an answer that never comes is asked for again, and if all of it goes down it
 comes back by itself. Every error goes to the listener named in `errors_to`, with what is needed to repair it, without anybody asking. `realtalk errors` lists them.
 
+### Inside other apps
+
+`realtalk engine --profile FILE` is realtalk's ear and voice for one app: dictation only, or a conversation that can do what that app can do. As many as you like, each a process of
+its own that knows nothing of the others, writes nothing down, and costs next to nothing until it is used. It is always the version that was shipped last. How to use it: [docs/ENGINE.md](docs/ENGINE.md).
+
 ### It learns
 
 Everything it does in an app is measured: steps, tries, seconds (`~/.realtalk/actions.jsonl`). When something works, the short way is kept with what changes
@@ -155,7 +160,8 @@ look at the screen, Accessibility to type and click for you, Camera for the came
 - Reminders arrive even after you close realtalk. After a reboot they resume the next time you open it.
 - Conversations are kept as text in `~/.realtalk/history.jsonl`. Sound is not saved, unless you want it: with `realtalk set keep_sound true` the last half hour of open microphone stays in
   `~/.realtalk/sound`, on this Mac only, so that whoever repairs realtalk can hear exactly where something went wrong (`realtalk sound`). Never while the mic is closed or soft muted.
-- Two voice programs open at once will both hear you, and may answer each other.
+- Another voice program open at the same time hears you, too, and may answer. Realtalks take turns by themselves: one microphone, one at a time (docs/ENGINE.md).
+- When a film or another program is talking on the same Mac, it goes by how high the voice is. A narrator who speaks as high or low as you do can still be taken for you.
 - A sound that turns out not to be words only pauses it for a moment. It goes on from the same word, and nothing is answered or passed on.
 - `realtalk restart` starts the newest version in the same window, with the same conversation.
 - To stop it while it talks, speak normally or louder. "How loud to be to stop it" in the settings changes how loud that is.

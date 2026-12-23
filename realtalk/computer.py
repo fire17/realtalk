@@ -28,7 +28,7 @@ SPEC = (
     "Where you cannot know what comes next (web pages, reading and choosing, anything new), after a script has stopped, or when the user wants it step by step: use this, one step after another, and decide each step from what the last one showed. "
     "`app` is the app's name (WhatsApp, Safari…); it opens and comes to the front by itself. Actions: "
         "look = everything on screen now, each control with its number. find = only what contains `target`. click, double_click, right_click = `target` is a number from the last look, or the exact words on it. "
-    "type = put `text` into the field `target` (replace=true clears it first; without target it uses the field that has the cursor). key = press `keys`, like return, escape, cmd+f, down. "
+    "type = put `text` into the field `target` (replace=true clears it first; without target it uses the field that has the cursor). End the text with ⏎, or pass enter=true, and return is pressed in the same action: always do that for a search, an address, a command, or a message to be sent, never as a second call. key = press `keys`, like return, escape, cmd+f, down. "
     "In a terminal: a new window is cmd+n; type a command with enter=true so that it runs; `cd ~/Creations/Name && claude` is how to start Claude in a project. 'Claude' or 'Codex' said about a terminal means the command, never the app. "
     "scroll = `way` up, down, left or right, inside one part of the window: `target` is that part's name from \"Can scroll\", or its side (left, right, middle), or anything that is in it. Always pass it when the user says where, like a list or a side. "
     "`amount` = little, page or end. With `until`, it keeps scrolling until those words appear. menu = `path` in the menu bar, like [\"File\",\"New Window\"]. wait = until `target` appears. "
@@ -240,15 +240,16 @@ class Computer:
             await self.native.call("press", ref=node["r"], how={"click": "press", "double_click": "double", "right_click": "right"}[action], timeout=15)
             return f"clicked {line(node)}. " + await changes(before)
         if action == "type":
-            text = str(a.get("text") or "")
-            if not text and not a.get("replace"):
+            text, enter = ways.and_enter(str(a.get("text") or ""), "", a.get("enter"))
+            if not text and not a.get("replace") and not enter:
                 raise ValueError("type what?")
             if len(text) > 4000:
                 raise ValueError("that is too long to type")
             node = await self.target(target, fields=True) if target else await self.cursor()
             self.last = MARKS.sub("", node["label"]).strip()
-            got = await self.native.call("type_in", ref=node["r"], text=text, replace=bool(a.get("replace")), timeout=60)
-            if a.get("enter"):
+            enter = enter or ways.and_enter("", self.last, a.get("enter"))[1]
+            got = await self.native.call("type_in", ref=node["r"], text=text, replace=bool(a.get("replace")) or bool(ways.ADDRESS.search(self.last)), timeout=60)
+            if enter:
                 await self.native.call("keys", app=self.app, combo="return")
                 return "typed it and pressed return. " + await changes(before)
             if not got["verified"]:

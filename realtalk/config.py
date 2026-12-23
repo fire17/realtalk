@@ -66,12 +66,18 @@ HOODS = ("off", "short", "full")
 CHOICES = {"hood": HOODS, "model": MODELS, "voice": VOICES, "effort": EFFORTS, "camera_fps": FPS_STEPS, "bidi": ("auto", "on", "off")}
 
 
+KEEPS = True            # False inside another app (inside.py): then nothing here writes anything, whoever asks
+
+
 def path(name: str) -> Path:
-    HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if KEEPS:
+        HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     return HOME / name
 
 
 def write_private(p: Path, text: str) -> None:
+    if not KEEPS:
+        return
     tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -82,6 +88,8 @@ def write_private(p: Path, text: str) -> None:
 
 
 def append(name: str, row: dict) -> None:
+    if not KEEPS:
+        return
     fd = os.open(path(name), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")

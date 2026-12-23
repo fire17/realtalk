@@ -114,14 +114,14 @@ class Words:
         await self.click(target, button="right", pick=pick, asked=asked)
 
     async def type(self, text, into=None, replace=False, enter=False):
-        """writes text into a field, or where the cursor is. enter=True presses return after it"""
+        """writes text into a field, or where the cursor is. enter=True, or a ⏎ at the end of the text, presses return after it"""
         await self._enter()
         node = await self._one((into,), fields=True) if into is not None else await self._c.cursor()
         name = " ".join(node["label"].split()) or "a field without a name"
         if into is None and self._moved_on and node["r"] == self._typed:          # a chat was clicked, and the cursor stayed in the search: the words would go there
             others = [n for n in self._c.seen.get("nodes", []) if n["field"] and n["r"] != node["r"]]
             raise Refused(f"the cursor is still in \"{name}\", where you already wrote, so nothing was typed. Say where it belongs: type(text, into=...). Other fields: {self._c.choices(others) or 'none on screen'}")
-        out = await self._do("type", text=str(text), target=str(node["r"]), replace=replace, enter=enter)
+        out = await self._do("type", text=str(text), target=str(node["r"]), replace=replace, **({"enter": True} if enter else {}))
         if out.startswith("I typed, but"):
             raise Refused(out[:400])
         self._typed, self._moved_on = node["r"], False

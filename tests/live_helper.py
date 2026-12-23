@@ -3,6 +3,7 @@
 
 Nothing on this Mac is touched. "The user's own browser" is a stand-in that shows what Sky News has in its public feed, because the
 site does not let a browser without a window in, and the user's Chrome is theirs. The document goes to a folder that is deleted at the end."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -101,7 +102,7 @@ async def main():
         Own.opened.clear()
     if "cnn" in only:
         used.clear(); start = time.monotonic()
-        await say(f"תיכנס בבקשה לאינטרנט לאתר CNN ולסקיי ניוז ותסכם לי חמש כתבות על ישראל, שים לי אותן בקובץ דוק. תשמור אותו בתיקייה {OUT}")
+        await say(f"תמצא ב-CNN ובסקיי ניוז חמישה מאמרים שקשורים לישראל, ותכין מהם מסמך וורד עם סיכומים. תשמור אותו בתיקייה {OUT}")
         check("gave it to the agent in the background", await until(lambda: e.desk.helping(), 25), used)
         print("   given after", round(time.monotonic() - start, 1), "s"); await quiet(1.5, 12)
         check("said shortly that it is on it, and not that it is done", said and sum(map(len, said)) < 220 and not any(w in " ".join(said) for w in ("מוכן", "סיימתי")), said)

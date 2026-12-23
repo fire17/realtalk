@@ -22,6 +22,7 @@ LOOK = """You see the last minutes between a user and a voice assistant that doe
 {background} If the assistant says it is working, waiting for something to finish, or going on, and that is not in the line before, it is not true: the work is unfinished.
 Where does what the user asked for last stand? Believe what the tools returned, not what the assistant says. Answer with one line that begins with one of these words:
 done: it is there, or it was only talk and nothing is owed (a word like "okay" or "nice" ends nothing)
+  (a page out of the user's sight is not "open" or "playing" for them: asked to open, show or play something, it is done when `show` put it on their screen)
 stopped: the user said to stop it, or to leave it
 waiting: the last thing the assistant said is a question to the user, and it cannot go on without the answer
 unfinished: what is still missing, and then the one next step

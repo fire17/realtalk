@@ -21,7 +21,7 @@ LEARN = """You turn one finished piece of work in a Mac app into a way to do it 
 {"name": "open_chat", "about": "opens a person's or group's chat", "app": "WhatsApp", "params": {"who": "Dana"}, "steps": [{"action": "click", "target": "Search"}, {"action": "type", "target": "Search", "text": "{who}"}, {"action": "click", "target": "{who}"}]}
 Rules: keep only the steps that were needed, in order, and leave out every detour and failed try. Next time the app can be anywhere, so the first steps are the ones that get to the right place (a tab, a list, a section), also when that was
 done early or in an earlier try. Whatever belongs to this one time (a person, words to write, a file) becomes a {param}, in every place it appears, and the name and
-"about" are general. Refer to controls by the words on them, never by number. Use only these actions: click, double_click, right_click, type, key, scroll, menu. Never include a password or a private text as a fixed value.
+"about" are general. Refer to controls by the words on them, never by number. Use only these actions: click, double_click, right_click, type, key, scroll, menu. Text that was sent or searched with return is typed with "enter": true, as one step. Never include a password or a private text as a fixed value.
 If one of the known ways already does this, answer {"same_as": "its name"}, and add "steps" and "params" only if this time was shorter. If "tried and failed" names a way, answer {"same_as": that name, "steps": [...], "params": {...}}
 with steps that work both for the earlier case and for this one (for example, searching for {who} before clicking it). If the work was only looking around, or did not succeed, answer {}."""
 
@@ -30,9 +30,25 @@ ones that can never be useful again. Do not invent steps that are not there. Ans
 some "from", or in "dropped": [names]."""
 
 
+ENTER = re.compile(r"(\s*(⏎|↵|↩|\\n|\n|[\[{<](enter|return)[\]}>]))+\s*$", re.I)          # at the end of a text it means: and press Enter, in the same action
+ADDRESS = re.compile(r"address and search bar|smart search field|search or enter (an? )?(address|website|web address)|^address( bar)?$|שורת (ה)?כתובות|שורת הכתובת", re.I)
+
+
+def and_enter(text: str, target: str = "", said=None) -> tuple[str, bool]:
+    """(what to type, whether Enter comes right after it). An address nobody enters opens nothing, so in an address bar it always does."""
+    bare = ENTER.sub("", text)
+    return bare, bool(said) or bare != text or said is None and bool(ADDRESS.search(target or ""))
+
+
+def only_an_address(w: dict) -> bool:
+    """It opens a website by hand. That is one call without any of this, and faster: `web show`."""
+    return bool(w.get("steps")) and all(ADDRESS.search(str(s.get("target") or "")) or s["action"] == "key" and str(s.get("keys") or s.get("target") or "").lower() in ("return", "enter", "cmd+l", "cmd+t") for s in w["steps"]) \
+        and any(s["action"] == "type" for s in w["steps"])
+
+
 def load() -> dict[str, dict]:
     try:
-        return json.loads(path("ways.json").read_text(encoding="utf-8"))
+        return {k: w for k, w in json.loads(path("ways.json").read_text(encoding="utf-8")).items() if not only_an_address(w)}
     except (OSError, ValueError):
         return {}
 
@@ -53,13 +69,24 @@ def valid(w: dict) -> dict:
             raise ValueError("a step needs something to act on")
         if re.fullmatch(r"\d+", str(s.get("target") or "")):
             raise ValueError("numbers change every time")
-        steps.append({k: s[k] for k in KEYS if s.get(k) not in (None, "", False)})
+        s = {k: s[k] for k in KEYS if s.get(k) not in (None, "", False)}
+        if s["action"] == "type":
+            text, enter = and_enter(str(s.get("text") or ""), str(s.get("target") or ""), s.get("enter"))
+            s |= {"text": text, **({"enter": True} if enter else {})}
+            if steps and steps[-1]["action"] == "click" and steps[-1].get("target") == s.get("target"):
+                steps.pop()                                 # typing puts the cursor there itself
+        elif s["action"] == "key" and str(s.get("keys") or s.get("target") or "").lower() in ("return", "enter") and steps and steps[-1]["action"] == "type" and int(s.get("times") or 1) == 1:
+            steps[-1]["enter"] = True                       # one action, not two
+            continue
+        steps.append(s)
     if not 1 <= len(steps) <= 15:
         raise ValueError("a way has one to fifteen steps")
     used = set(SLOT.findall(json.dumps(steps)))
     params = {k: str(v)[:60] for k, v in (w.get("params") or {}).items() if k in used}
     if used - set(params):
         raise ValueError(f"nothing says what {used - set(params)} is")
+    if only_an_address({"steps": steps}):
+        raise ValueError("opening a website needs no way: it is one call")
     return {"name": w["name"], "about": str(w.get("about") or "")[:160], "app": str(w["app"])[:60], "params": params, "steps": steps}
 
 

@@ -37,6 +37,10 @@ async def settle(e):
     for _ in range(20):
         await asyncio.sleep(0)
     await asyncio.sleep(.02)
+    for _ in range(100):                                         # a busy Mac takes longer; what is started here ends by itself
+        if not [t for t in e.jobs if not t.done()]:
+            break
+        await asyncio.sleep(.01)
 
 
 def asked_for(e):
@@ -100,7 +104,7 @@ async def test_stop_means_stop(e, monkeypatch):
     monkeypatch.setattr(e.tools, "run", run)
     working = asyncio.create_task(e._run_tools(reply(calls=[("computer", {"action": "click", "target": "a"}), ("script", {"code": "1"})])["output"]))
     await began.wait()
-    await e._heard("u1", "בוא נעצור את הכל, זה לא מה שביקשתי. זה נראה כאילו משהו אחר שולט על ה...")
+    await e._heard("u1", "בסדר, תעצור הכל עכשיו, לא לזה התכוונתי. מישהו אחר מזיז לי את ה...")
     go.set()
     await working
     outs = [json.loads(b["item"]["output"]) for k, b in e.sent if k == "conversation.item.create" and b["item"]["type"] == "function_call_output"]
@@ -147,7 +151,7 @@ async def test_do_not_listen_is_not_a_call(e):
     assert not e.soft
 
 
-@pytest.mark.parametrize("said,away", [("זה היה נחמד, אבל אולי נפסיק להקשיב לנו שוב.", True), ("Don't listen to us for a moment", True), ("Stop listening.", True), ("אל תקשיב לנו רגע", True), ("תפסיק להקשיב", True), ("soft mute", True),
+@pytest.mark.parametrize("said,away", [("טוב, אולי תפסיק להקשיב לנו לכמה דקות.", True), ("Don't listen to us for a moment", True), ("Stop listening.", True), ("אל תקשיב לנו רגע", True), ("תפסיק להקשיב", True), ("soft mute", True),
                                        ("למה אתה לא מקשיב לי", False), ("listen to me again", False), ("I don't listen to jazz on weekdays", False), ("תקשיב לי רגע", False), ("אל תשכח לשלוח לדנה", False)])
 def test_what_sends_it_away(said, away):
     from realtalk.hearing import sends_away

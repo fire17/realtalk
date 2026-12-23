@@ -39,6 +39,7 @@ Agents in Claude Code, Codex and others (docs/HARNESSES.md):
                                       tell the user something, by voice. Kept until heard, even if realtalk is closed. TEXT or - for stdin
   realtalk skill [install]            how an agent works well with realtalk; install puts it in every harness on this Mac
   realtalk doc PAGE.html|- NAME.docx   a Word document out of plain HTML: right to left where it should be, with links that work
+  realtalk engine --profile FILE      realtalk inside another app: its own voice and ear, that app's tools, nothing shared (docs/ENGINE.md)
   realtalk graph                      everything, live, in the browser
   realtalk web open|look|read|click|type|scroll|back|show|hide|close [WHAT…]
                                       a browser out of sight, or the user's own: the same words for both (docs/WEB.md)
@@ -62,12 +63,17 @@ Any time:
 """
 from __future__ import annotations
 
+import sys
+
+if sys.argv[1:2] == ["engine"] and __name__ != "__main__":  # inside another app: a keeper that waits, before anything heavy is loaded (engine_host.py)
+    from .engine_host import main as _engine
+    sys.exit(_engine(sys.argv[2:]))
+
 import argparse
 import asyncio
 import json
 import os
 import shutil
-import sys
 import threading
 import time
 
@@ -262,6 +268,23 @@ def listening(cmd: str, rest: list[str]) -> int:
     return out({"ok": True, "text": f"connected: {a.name} gets everything you say while realtalk is open"})
 
 
+async def send_errors() -> int:
+    from . import events, health
+    from .desk import Desk
+    want = Settings().errors_to
+    row = next((r for r in events.listeners() if r["name"] == want and r.get("agent") and r["live"]), None)
+    if row is None:
+        return 1
+    d = Desk()
+
+    async def send(name: str, text: str) -> None:
+        a = (await d.refresh()).get(row["agent"])
+        if a is None or not a.live:
+            raise RuntimeError("it is not open")
+        await d.message(a, text, "an error")
+    return 0 if await health.deliver_once(send, want) else 1
+
+
 def agents(rest: list[str]) -> int:
     from .desk import Desk
     from .quick import Refused
@@ -387,7 +410,10 @@ def start(flags: list[str]) -> int:
 def main() -> None:
     argv = sys.argv[1:]
     cmd, rest = (argv[0], argv[1:]) if argv else ("", [])
-    if cmd in ("-h", "--help", "help"):
+    if cmd == "engine":                                    # first of all: it is meant to cost nothing (engine_host.py)
+        from .engine_host import main as engine_host
+        code = engine_host(rest)
+    elif cmd in ("-h", "--help", "help"):
         print(__doc__.strip())
         code = 0
     elif not cmd or cmd.startswith("--"):
@@ -416,6 +442,8 @@ def main() -> None:
         from . import health
         if rest[:1] == ["test"]:
             code = out(control.request({"cmd": "error_test"}, 10)) if control.running() else 1
+        elif rest[:1] == ["send"]:                          # from an engine inside an app; an open realtalk does it itself
+            code = 0 if control.running() else asyncio.run(send_errors())
         else:
             print(health.lines())
             code = 0

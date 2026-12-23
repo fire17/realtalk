@@ -1,4 +1,5 @@
 """Does the real model write scripts when it should, keep what worked, and use the background? In a pretend chat app; nothing on this Mac is touched."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, json, os, sys, tempfile, time
 from pathlib import Path
 

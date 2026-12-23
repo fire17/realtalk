@@ -127,3 +127,26 @@ async def test_when_it_tidies_is_a_setting():
     assert Settings().tidy_every == 0
     s.count_new_way(reset=True)
     assert Settings().new_ways == 0
+
+
+def test_enter_belongs_to_the_typing():
+    """A way was learned without its return: the address was typed, and nothing opened."""
+    from realtalk.ways import and_enter, only_an_address, valid
+    for said in ("cats⏎", "cats ⏎", "cats\n", "cats\\n", "cats[enter]", "cats <return>", "cats ⏎\n"):
+        assert and_enter(said) == ("cats", True), said
+    assert and_enter("cats") == ("cats", False) and and_enter("one\ntwo") == ("one\ntwo", False) and and_enter("press enter") == ("press enter", False) and and_enter("⏎") == ("", True)
+    assert and_enter("a.com", "Address and search bar") == ("a.com", True) and and_enter("a.com", "Address and search bar", False) == ("a.com", False) and and_enter("x", "Email address") == ("x", False)
+    w = valid({"name": "find_song", "about": "x", "app": "Spotify", "params": {"song": "a"}, "steps": [{"action": "click", "target": "Search"}, {"action": "type", "target": "Search", "text": "{song}"}, {"action": "key", "keys": "return"}, {"action": "click", "target": "Play"}]})
+    assert w["steps"] == [{"action": "type", "target": "Search", "text": "{song}", "enter": True}, {"action": "click", "target": "Play"}]
+    site = {"name": "open_website", "app": "Google Chrome", "params": {"url": ""}, "steps": [{"action": "click", "target": "Address and search bar"}, {"action": "type", "target": "Address and search bar", "text": "{url}"}]}
+    assert only_an_address(site) and not only_an_address(w)
+    with pytest.raises(ValueError):
+        valid(site)
+
+
+def test_a_way_that_only_opens_a_website_is_not_offered(monkeypatch, tmp_path):
+    from realtalk import ways
+    monkeypatch.setattr(ways, "path", lambda n: tmp_path / n)
+    ways.save({"open_website": {"name": "open_website", "about": "x", "app": "Google Chrome", "params": {"url": ""}, "steps": [{"action": "type", "target": "Address and search bar", "text": "{url}"}]},
+               "open_chat": {"name": "open_chat", "about": "y", "app": "WhatsApp", "params": {"who": "D"}, "steps": [{"action": "type", "target": "Search", "text": "{who}"}]}})
+    assert list(ways.load()) == ["open_chat"] and "open_website" not in ways.known()

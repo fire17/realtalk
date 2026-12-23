@@ -1,4 +1,5 @@
 """Scrolling for real: two lists in one window, only the named one may move. Opens a small window in the corner for a few seconds, without taking the keyboard."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, subprocess, sys, tempfile, time
 from pathlib import Path
 

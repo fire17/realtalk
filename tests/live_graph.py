@@ -1,5 +1,6 @@
 """The live graph with the real model and the real agents on this Mac (looked at, not messaged). Drives headless Chrome,
 checks that the page counted every event realtalk recorded, and saves pictures. Usage: live_graph.py OUT_DIR"""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, base64, json, os, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 

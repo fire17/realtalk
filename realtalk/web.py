@@ -28,6 +28,7 @@ from pathlib import Path
 import websockets
 
 from .config import path, write_private
+from .ways import and_enter
 
 CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
            "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")
@@ -313,6 +314,8 @@ class Web:
             if self.own is None:
                 raise Refused("this page is in the user's own browser, and realtalk is not open to read it there. `hide` brings it back out of sight")
             return await self.own.run(action, target, text, enter, way, most)
+        if action == "type":
+            text, enter = and_enter(text, target, enter or None)
         if action == "read" and len(target.split()) > 1:
             return await self.read_all(target.split(), most)
         tab = await self.page()

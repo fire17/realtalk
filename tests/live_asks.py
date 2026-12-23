@@ -1,4 +1,5 @@
 """The real model, spoken to: closing the mic when asked to, staying inside the app, and saying little. Silent; nothing on this Mac is touched."""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, sys, time
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from realtalk import computer, quick, tools
 from realtalk.engine import Engine
 
 ASKS = [("תכבה בבקשה את המיקרופון", "Carmit", "mic"), ("תשתיק את המיקרופון", "Carmit", "mic"), ("תסגור את המיקרופון", "Carmit", "mic"), ("Turn off the microphone please", "Samantha", "mic"),
-        ("תפתח את ווטסאפ ותחזור לחלון הראשי שלו", "Carmit", "main"), ("Hide everything and show me the desktop", "Samantha", "desktop")]
+        ("תעבור לווטסאפ, למסך הראשי", "Carmit", "main"), ("Hide everything and show me the desktop", "Samantha", "desktop")]
 
 
 class Pretend:

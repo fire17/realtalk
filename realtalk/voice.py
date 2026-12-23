@@ -162,3 +162,46 @@ class Talker:
     def maybe(self) -> bool:
         """Something may be there, not enough to be sure."""
         return self.NEEDS > self.score >= 0.13
+
+
+def pitch(pcm: bytes, rate: int = 24000) -> float:
+    """How high this voice is, in Hz: the middle of its voiced moments. 0 when there are too few to say."""
+    x = np.frombuffer(pcm[: len(pcm) // 2 * 2], "<i2").astype(np.float32)[-rate * 12:]
+    size, step = rate // 20, rate // 40
+    if len(x) < size * 4:
+        return 0.0
+    w = np.lib.stride_tricks.sliding_window_view(x, size)[::step]
+    w = w - w.mean(axis=1, keepdims=True)
+    power = (w * w).mean(axis=1)
+    w = w[power > max(150.0 ** 2, power.max() * 0.03)]
+    if len(w) < 8:
+        return 0.0
+    f = np.fft.rfft(w, 2 * size, axis=1)
+    back = np.fft.irfft(f * f.conj(), axis=1)[:, :size]
+    low, high = rate // 380, rate // 70
+    lag = low + back[:, low:high].argmax(axis=1)
+    voiced = back[np.arange(len(w)), lag] > 0.5 * back[:, 0]
+    return float(np.median(rate / lag[voiced])) if voiced.sum() >= 8 else 0.0
+
+
+class Whose:
+    """Whether a voice can be the user's. Only asked while another program is making sound: a film on the same Mac talks, too.
+
+    All it knows of the user is how high they speak, from times when nothing else was playing: a few numbers, on this Mac."""
+    KNOWN, KEPT = 3, 60
+
+    def __init__(self, heard: list | None = None):
+        self.heard = [float(h) for h in heard or [] if 60 < float(h) < 400][-self.KEPT:]
+
+    def learn(self, hz: float) -> bool:
+        if 60 < hz < 400:
+            self.heard = [*self.heard, round(hz, 1)][-self.KEPT:]
+            return True
+        return False
+
+    def can_be(self, hz: float) -> bool:
+        """In doubt it is the user."""
+        if hz <= 0 or len(self.heard) < self.KNOWN:
+            return True
+        low, high = np.percentile(self.heard, [5, 95])
+        return bool(low * 0.72 <= hz <= high * 1.3)

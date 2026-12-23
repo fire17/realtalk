@@ -1,5 +1,6 @@
 """Real proof against OpenAI, with no sound and no microphone: speech made by `say` goes in as the mic,
 and the voice that comes out is played to a silent speaker. Run: .venv/bin/python tests/live_voice.py"""
+import shims  # noqa: F401  first of all: from here on nothing reaches the real Mac
 import asyncio, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from types import SimpleNamespace
