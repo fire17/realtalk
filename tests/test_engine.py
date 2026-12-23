@@ -106,7 +106,7 @@ async def world(tmp_path, monkeypatch):
             n = self.mark(); self.do("mode", mode="talk"); return await self.until(lambda r: r["is"] == "ready" and r["mode"] == "talk", since=n)
 
         async def ask(self, text):
-            n = self.mark(); self.do("type", text=text); return (await self.until(lambda r: r["is"] == "reply" and r["done"] and r["text"], since=n))["text"]
+            n = self.mark(); self.do("type", text=text); return (await self.until(lambda r: r["is"] == "reply" and r["done"] and r["text"] and not r.get("cut"), since=n))["text"]      # not the end of the answer before
     monkeypatch.setenv("REALTALK_SHARED", str(home / "ear"))
     yield type("World", (), {"app": App, "ai": ai, "home": home, "dir": tmp_path, "light": tmp_path / "light", "mic": tmp_path / "mic.raw", "env": env})
     for a in apps:
@@ -322,3 +322,36 @@ async def test_a_fault_in_an_app_reaches_the_lab_without_a_word_of_it(world, mon
     async def send(name, text): got.append((name, text))
     assert await health.deliver_once(send, "lab") and got and got[0][0] == "lab" and "inside map" in got[0][1] and "code -9" in got[0][1]
     n = len(got); health.seen.clear(); await health.deliver_once(send, "lab"); assert len(got) == n         # once
+
+
+@pytest.mark.parametrize("open_", [True, False])
+async def test_it_is_sent_on_also_while_the_main_one_is_closed(tmp_path, monkeypatch, open_):
+    """It was written down and never sent: with the main realtalk closed, nobody knew that the lab was there."""
+    from realtalk import cli, desk, events, health
+    from realtalk.desk import Agent
+    for n in ("errors.jsonl", "errors-sent.json"): config.path(n).unlink(missing_ok=True)
+    monkeypatch.setattr(health, "seen", {}); got = []
+    events.save("lab", agent="claude:x", mode="push", kinds=["user"], cursor=0)
+
+    async def refresh(self, *a): return {"claude:x": Agent("claude", "x", name="lab", live=open_)}
+
+    async def message(self, a, text, what="message"): got.append((a.id, text))
+    monkeypatch.setattr(desk.Desk, "refresh", refresh); monkeypatch.setattr(desk.Desk, "message", message)
+    now = int(time.time() * 1000)
+    config.append("errors.jsonl", {"id": "ab", "count": 1, "first": now, "last": now, "what": "KeyError", "where": "x, in the engine inside map", "at": "a.py:1 x", "app": "map", "healed": "", "trace": "", "t": now})
+    try:
+        assert await cli.send_errors() == (0 if open_ else 1) and len(got) == open_
+        health.seen.clear(); await cli.send_errors(); assert len(got) == open_                       # once
+        if not open_:
+            open_ = True; health.seen.clear(); assert await cli.send_errors() == 0 and len(got) == 1    # nothing was lost
+        assert "inside map" in got[0][1]
+    finally:
+        for f in config.path("listeners").glob("lab*"): f.unlink()
+        config.path("errors.jsonl").unlink(missing_ok=True)
+
+
+async def test_who_types_the_moment_another_app_took_the_microphone_is_answered(world):
+    a, b = await world.app("one").open(), await world.app("two").open(); await a.talk(); await a.ask("hello")
+    await b.talk()
+    for i in range(5):                                   # each takes it from the other, faster than either looks
+        assert f"then {i}" in await a.ask(f"then {i}") and f"first {i}" in await b.ask(f"first {i}")

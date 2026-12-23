@@ -279,3 +279,35 @@ async def test_a_film_on_the_same_mac_is_not_the_user(tmp_path):
     assert (await says("Daniel", "f", "but this is me over the film"))[0] == "user" and len(e.whose.heard) == 3
     assert "Chrome" in [r for r in config.rows("history.jsonl") if r.get("text") == "the narrator of a film"][-1]["why"]
     for t in list(e.jobs): t.cancel()
+
+
+async def test_words_that_are_there_at_once_are_no_fault(monkeypatch):
+    """The words had come while it looked whose voice it was: judged, before the wait for them had even begun."""
+    from realtalk import health
+    from realtalk.engine import Engine
+    e = Engine(silent=True, muted=False, mic=True); wrong = []
+    monkeypatch.setattr(health, "report", lambda why, *a, **k: wrong.append(repr(why)))
+
+    async def send(kind, **d): return True
+    e.send = send; e.connected = True
+    await e._take({"type": "input_audio_buffer.speech_started", "item_id": "a"})
+    await e._take({"type": "input_audio_buffer.committed", "item_id": "a"})                  # nothing here gives the loop a turn in between
+    await e._take({"type": "conversation.item.input_audio_transcription.completed", "item_id": "a", "transcript": "go to the harbour, please"})
+    await asyncio.sleep(.05)
+    assert wrong == [] and not e.verdicts and not e.speaker.hold
+    for t in list(e.jobs): t.cancel()
+
+
+async def test_an_app_does_not_ask_who_plays_when_it_can_be_the_user(monkeypatch):
+    """Asking starts a helper program there, and holds up the answer; it is only worth it when the voice is not theirs."""
+    from realtalk import audio
+    from realtalk.engine import Engine
+    from realtalk.voice import Whose
+    e = Engine(silent=True, muted=False, mic=True); asked = []
+
+    async def call(op, timeout=5, **a): asked.append(op); return {"apps": [{"pid": 77, "bundle": "com.google.Chrome.helper"}]}
+    e.native = type("N", (), {"call": staticmethod(call)})(); e.whose = Whose([105, 110, 118]); monkeypatch.setattr(config, "KEEPS", False)
+    for who, other, times in (("Daniel", "", 0), ("Samantha", "Chrome", 1)):
+        d = spoken(who); e.lately.clear(); e.talk_began = time.monotonic()
+        for i in range(0, len(d), audio.MS * audio.CHUNK_MS): e.lately.append((time.monotonic(), d[i:i + audio.MS * audio.CHUNK_MS]))
+        assert await e._another_voice("a") == other and len(asked) == times

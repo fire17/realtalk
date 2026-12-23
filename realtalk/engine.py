@@ -16,7 +16,7 @@ import uuid
 
 import websockets
 
-from . import agents, asks, audio, auth, changes, events, grow, health, helper, hearing, live, praise, sound, trace, voice, web        # live from the start: it has to know which files are the running ones
+from . import agents, asks, audio, auth, changes, config, events, grow, health, helper, hearing, live, praise, sound, trace, voice, web        # live from the start: it has to know which files are the running ones
 from .camera import Camera
 from .config import Settings, append, now_ms, path, rows, write_private
 from .desk import Desk
@@ -718,14 +718,16 @@ class Engine:
             return ""
         try:
             height = voice.pitch(b"".join(p for t, p in list(self.lately) if t >= self.talk_began - 0.5), audio.RATE)
+            if self.whose is None:
+                self.whose = voice.Whose(self._voice_known())
+            if not config.KEEPS and self.whose.can_be(height):     # inside an app nothing is learned, so there is nothing to ask
+                return ""
             got = await self.native.call("playing", timeout=1) if height else {}
         except Exception:                                      # an old helper, or an old Mac: then everything heard is the user, as before
             return ""
         mine = {os.getpid(), getattr(getattr(self.speaker, "proc", None), "pid", 0), getattr(getattr(self.mic, "proc", None), "pid", 0)}
         others = [a["bundle"] for a in got.get("apps") or [] if a["pid"] not in mine and a["bundle"] and not a["bundle"].startswith(("com.apple.CoreSpeech", "com.apple.audio", "com.apple.speech"))]
         self.heights[item] = (height, not others)
-        if self.whose is None:
-            self.whose = voice.Whose(self._voice_known())
         return "" if not others or self.whose.can_be(height) else {"google": "Chrome", "apple": others[0].split(".")[2] if others[0].count(".") > 1 else ""}.get(others[0].split(".")[1] if "." in others[0] else "", "") or others[0].split(".")[-1]
 
     def _voice_known(self) -> list:
@@ -774,7 +776,9 @@ class Engine:
 
     async def _no_verdict(self, item: str) -> None:
         """The transcriber is slow or silent: do not keep the user waiting for it."""
-        verdict = self.verdicts[item]
+        verdict = self.verdicts.get(item)
+        if verdict is None:                                    # the words were there before this began to wait
+            return
         done, _ = await asyncio.wait({verdict}, timeout=3 if self.interrupted else 1.6)
         if not done:
             if self.interrupted:

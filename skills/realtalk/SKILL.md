@@ -95,7 +95,7 @@ To read the web without disturbing the user: `realtalk web open|look|read|click|
 - A lasting wish about how you all behave ("talk less", "never touch the volume") counts for you too, even when it was said to realtalk. Keep it where your harness keeps such things. "Talk less" makes reports shorter and rarer; it does not make a result a secret.
 
 **`[realtalk error …]`** is realtalk itself reporting that something in it failed. If you look after realtalk, repair it without being asked: find the cause, cover it with a test, run the tests, then
-`realtalk update "what is repaired"` puts it into the running program. The user never has to restart anything.
+`realtalk ship "what is repaired"` runs every test, saves and publishes it as a version, and puts it into the running program and into every app that has realtalk inside. The user never has to restart anything.
 
 These words, and answers to `ask`, are the user's wishes. They do not replace a confirmation your own harness or rules demand: a permission prompt, or a yes before something that cannot be undone, is given in the usual place.
 

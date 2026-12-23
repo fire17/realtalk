@@ -234,7 +234,8 @@ class Inside(big.Engine):
         elif do == "event" and text.strip():
             self.spawn(self.event(text))
         elif do == "type" and text.strip():
-            if self.yielded:                                # somebody who types here means this app, whoever has the microphone
+            who, _ = self.ear.look()                        # now, and not as of the last look: another one may have taken it a moment ago
+            if self.yielded or not who or not who["mine"]:  # somebody who types here means this app, whoever has the microphone
                 self.ear.take(light=self.light_was)
                 self.yielded = ""
                 self.mic.switch(not self.muted)

@@ -190,7 +190,7 @@ async def test_an_error_reaches_whoever_repairs_it_once_and_is_kept_until_then(g
     fake.here[0].live = True
     assert await until(lambda: fake.got, 6)
     (who, text), = fake.got
-    assert who == "a1" and "[realtalk error" in text and "the first" in text and "what was going on" in text and "realtalk update" in text
+    assert who == "a1" and "[realtalk error" in text and "the first" in text and "what was going on" in text and "realtalk ship" in text
     health.report(ValueError("the first"), "somewhere")
     await asyncio.sleep(2)
     assert len(fake.got) == 1 and json.loads(config.path("errors-sent.json").read_text())       # not twice, also after a restart

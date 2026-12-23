@@ -272,8 +272,8 @@ async def send_errors() -> int:
     from . import events, health
     from .desk import Desk
     want = Settings().errors_to
-    row = next((r for r in events.listeners() if r["name"] == want and r.get("agent") and r["live"]), None)
-    if row is None:
+    row = events.load(want) if want else None                  # whether it is `live` only an open realtalk knows; here the agent itself is looked at
+    if not row or not row.get("agent"):
         return 1
     d = Desk()
 

@@ -89,7 +89,7 @@ def letter(row: dict) -> str:
     return (f"[realtalk error {row['id']}] Something went wrong inside realtalk by itself{times}. The user did not ask for this message; they want errors repaired without asking.\n"
             f"Where: {row['where']}, {row['at']}\nWhat: {row['what']}\n" + (f"With: {row['about']}\n" if row.get("about") else "") + (f"Meanwhile: {row['healed']}\n" if row.get("healed") else "") +
             (f"\n{row['trace']}\n" if row.get("trace") else "") +
-            f"\nThe code is in {HERE.parent}. Find the cause, cover it with a test, run all the tests, then push it into the running program: realtalk update \"what is repaired, in one sentence\". All errors: realtalk errors.")
+            f"\nThe code is in {HERE.parent}. Find the cause, cover it with a test, then send it out: realtalk ship \"what is repaired, in one sentence\". That runs all the tests, and puts it into the running program and into every app. All errors: realtalk errors.")
 
 
 def _from_apps(was: float) -> float:
