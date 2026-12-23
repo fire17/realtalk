@@ -1,0 +1,136 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>realtalk, live</title>
+<style>
+:root{--ink:#101216;--panel:#171a20;--line:#2a2f39;--text:#e8e4da;--dim:#868a93;--you:#f0b35a;--talk:#6fc9b8;--stop:#f07f6f;--hold:#e6c84f}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font:13px/1.45 ui-sans-serif,-apple-system,"Helvetica Neue",sans-serif;overflow:hidden}
+body{display:grid;grid-template:48px 1fr 92px/1fr 360px;height:100vh}
+header{grid-column:1/3;display:flex;align-items:center;gap:18px;padding:0 16px;border-bottom:1px solid var(--line)}
+header b{font-size:15px}#state{font-weight:600}.sp{flex:1}.num{color:var(--dim)}.num i{font-style:normal;color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+input{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:5px 9px;font:inherit;width:190px}input:focus-visible,button:focus-visible,canvas:focus-visible{outline:2px solid var(--talk);outline-offset:1px}
+canvas{display:block;width:100%;height:100%}#map{position:relative;overflow:hidden;cursor:grab;touch-action:none}#map.drag{cursor:grabbing}
+aside{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--panel)}aside h2{font-size:13px;margin:0;padding:12px 14px 8px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+aside h2 span{overflow-wrap:anywhere}button{background:none;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:3px 9px;font:inherit;cursor:pointer}button:hover{background:#222732}
+#side{overflow:auto;padding:0 14px 14px;min-height:0;flex:1}.f{padding:7px 0;border-top:1px solid var(--line);cursor:pointer}.f:first-child{border:0}.f .r{display:flex;gap:6px;color:var(--dim);font-size:12px}.f .r time{margin-left:auto;font-variant-numeric:tabular-nums}
+.f .r b{font-weight:600;color:var(--text)}.f p{margin:2px 0 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.f.bad .r b{color:var(--stop)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 10px}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,Menlo,monospace;background:var(--ink);padding:9px;border-radius:6px;margin:4px 0 12px;max-height:44vh;overflow:auto}h3{font-size:12px;color:var(--dim);margin:12px 0 4px;font-weight:600}
+footer{grid-column:1/3;border-top:1px solid var(--line);position:relative}
+#asks{position:absolute;left:14px;top:14px;bottom:14px;width:372px;display:flex;flex-direction:column;pointer-events:none}#asks>*{pointer-events:auto}#asks[hidden],#asks [hidden]{display:none}
+#asks header{all:unset;display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer}#asks header:focus-visible{outline:2px solid var(--talk)}#asks header p{margin:0;display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600}#asks header p span{margin-left:auto;color:var(--dim);font-size:12px;font-weight:400}
+#asks .bar{display:flex;gap:2px;height:6px;margin-top:9px}#asks .bar i{flex:1;border-radius:2px;background:var(--line)}#asks .bar .done{background:var(--talk)}#asks .bar .ready{background:var(--hold)}#asks .bar .working{background:var(--you)}
+#asks ol{list-style:none;margin:8px 0 0;padding:2px 14px;overflow:auto;background:color-mix(in srgb,var(--panel) 95%,transparent);border:1px solid var(--line);border-radius:10px}
+#asks li{display:grid;grid-template-columns:26px 1fr;padding:10px 0;border-top:1px solid var(--line)}#asks li:first-child,#asks h4+li{border:0}#asks li.h{display:block;padding:12px 0 2px;border:0;color:var(--dim);font-size:12px;font-weight:600}#asks li b{font-weight:500;line-height:1.35;display:block}#asks li p{margin:3px 0 0;color:var(--dim);font-size:12px}
+#asks .m{width:17px;height:17px;border-radius:50%;border:1.5px solid var(--dim);display:grid;place-items:center;font:700 11px/1 ui-sans-serif,sans-serif;margin-top:1px}#asks .done .m{background:var(--talk);border-color:var(--talk);color:var(--ink)}#asks .done b{color:var(--dim)}#asks .ready .m{border-color:var(--hold);background:linear-gradient(90deg,var(--hold) 50%,transparent 50%)}#asks .working .m{border-color:var(--you);background:radial-gradient(circle,var(--you) 38%,transparent 42%)}
+#asks li.new{animation:fresh 3s}@keyframes fresh{from{background:#3d3520}}@media(prefers-reduced-motion:reduce){#asks li.new{animation:none}}
+@media(max-width:860px){body{grid-template:48px 1fr 40vh 72px/1fr}header,footer{grid-column:1}aside{border-left:0;border-top:1px solid var(--line)}.wide{display:none}}
+</style></head><body>
+<header><b>realtalk</b><span id="state">connecting</span><span class="num wide"><i id="n-agents">0</i> agents working</span><span class="num wide"><i id="n-nodes">0</i> things</span><span class="num"><i id="n-flows">0</i> events</span><span class="num" id="missed"></span><span class="sp"></span><input id="find" placeholder="Find" aria-label="Find a node"><button id="fit">Fit</button></header>
+<div id="map"><canvas id="c" tabindex="0" aria-label="Live graph"></canvas><div id="asks" hidden><header role="button" tabindex="0" aria-expanded="true"></header><ol></ol></div></div>
+<aside><h2><span id="title">Everything, as it happens</span><button id="back" hidden>Back</button></h2><div id="side"></div></aside>
+<footer><canvas id="t" aria-label="The last minute"></canvas></footer>
+<script>
+"use strict";
+const key=new URLSearchParams(location.search).get("key"),$=i=>document.getElementById(i),map=$("map"),C=$("c"),T=$("t"),g=C.getContext("2d"),h=T.getContext("2d");
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),INK=css("--ink"),LINE=css("--line"),TEXT=css("--text"),DIM=css("--dim"),STOP=css("--stop");
+// colours: a few are fixed so they match the terminal; every other group gets its own, always the same one
+const FIXED={you:css("--you"),realtalk:css("--talk"),openai:"#9db7ff",agent:"#d6a2e8",harness:"#d6a2e8",tool:"#8fd18a",quick:"#8fd18a",mac:"#7fc3e6",program:"#7fc3e6",memory:"#d9c08c",record:"#d9c08c",listener:css("--you")};
+const hash=s=>{let x=7;for(const c of s)x=x*31+c.charCodeAt(0)>>>0;return x};
+const color=G=>FIXED[G]||`hsl(${hash(G)%360} 45% 70%)`;
+// where groups sit around the centre, in turns; unknown groups take the widest free gap
+const PLACE={you:.5,openai:.75,agent:.03,harness:.03,tool:.25,quick:.25,mac:.34,program:.34,memory:.62,record:.62,listener:.88},SAME={harness:"agent",quick:"tool",program:"mac",record:"memory"};
+const nodes=new Map(),edges=new Map(),bits=[],log=[],ticks=[];let seq=0,total=0,picked=null,cam={x:0,y:0,z:1},moved=false,dirty=true,filter="",last=0;
+const area=n=>SAME[n.group]||n.group;
+function layout(){
+  const areas=new Map();for(const n of nodes.values()){if(n.id==="realtalk"){n.tx=0;n.ty=0;n.r=36;if(n.x===undefined){n.x=0;n.y=0}continue}const a=area(n);areas.has(a)||areas.set(a,[]);areas.get(a).push(n)}
+  const used=[...areas.keys()].filter(a=>a in PLACE).map(a=>PLACE[a]);
+  for(const a of [...areas.keys()].filter(a=>!(a in PLACE)).sort()){const s=[...new Set(used)].sort((p,q)=>p-q);let best=0,at=.45;s.forEach((v,i)=>{const w=(s[(i+1)%s.length]-v+1)%1||1;if(w>best){best=w;at=(v+w/2)%1}});PLACE[a]=at;used.push(at)}
+  clusters=[];
+  for(const [a,list] of areas){
+    // heads first (harnesses, files), each followed by what belongs to it
+    const kids=new Map(),ids=new Set(list.map(n=>n.id));for(const n of list){const p=n.parent&&ids.has(n.parent)?n.parent:"";kids.has(p)||kids.set(p,[]);kids.get(p).push(n)}
+    const order=[],seen=new Set(),add=(n,d)=>{if(seen.has(n.id))return;seen.add(n.id);n.depth=d;order.push(n);(kids.get(n.id)||[]).sort((x,y)=>x.born-y.born).forEach(k=>add(k,d+1))};
+    (kids.get("")||[]).sort((x,y)=>x.label<y.label?-1:1).forEach(n=>add(n,0));list.forEach(n=>add(n,0));
+    const heads=order.filter(n=>n.depth===0&&kids.has(n.id));let R;const ang=PLACE[a]*Math.PI*2,place=[];
+    if(heads.length){ // little suns: each head in the middle of its own
+      let cells=order.filter(n=>n.depth===0).map(n=>{const mine=[];const take=m=>(kids.get(m.id)||[]).forEach(k=>{mine.push(k);take(k)});take(n);const r=mine.length?34+14.5*Math.sqrt(mine.length+1):26;return{n,mine,r}}).sort((p,q)=>q.r-p.r),put=[];
+      for(const c of cells){let x=0,y=0,k=0;while(put.some(o=>Math.hypot(o.x-x,o.y-y)<o.r+c.r+10)&&k<9000){k++;const q=k*.21;x=Math.cos(q)*k*.32;y=Math.sin(q)*k*.32}put.push({...c,x,y})}
+      // centre the whole on itself, so its circle is no bigger than it needs to be
+      let mx=0,my=0;for(let i=0;i<200;i++){const far=put.reduce((b,o)=>{const d=Math.hypot(o.x-mx,o.y-my)+o.r;return d>b.d?{d,o}:b},{d:-1}).o;mx+=(far.x-mx)*.06/(1+i*.04);my+=(far.y-my)*.06/(1+i*.04)}
+      for(const c of put){c.x-=mx;c.y-=my;place.push([c.n,c.x,c.y]);c.mine.forEach((m,i)=>{const q=i*2.39996,d=22+14.5*Math.sqrt(i+1);place.push([m,c.x+Math.cos(q)*d,c.y+Math.sin(q)*d])})}
+      R=Math.max(...put.map(o=>Math.hypot(o.x,o.y)+o.r));
+    }else{order.forEach((n,i)=>{const q=i*2.39996,d=order.length===1?0:21*Math.sqrt(i+.6);place.push([n,Math.cos(q)*d,Math.sin(q)*d])});R=24+21*Math.sqrt(order.length)}
+    clusters.push({a,ang,R,place})}
+  // each cluster as near the centre as its neighbours allow
+  clusters.sort((p,q)=>q.R-p.R);const down=[];
+  for(const c of clusters){let d=84+c.R;while(down.some(o=>Math.hypot(o.x-Math.cos(c.ang)*d,o.y-Math.sin(c.ang)*d)<o.R+c.R+40)&&d<4000)d+=8;c.x=Math.cos(c.ang)*d;c.y=Math.sin(c.ang)*d;down.push(c);for(const [n,x,y] of c.place){n.tx=c.x+x;n.ty=c.y+y;n.r=n.depth===0&&c.place.length>1&&(n.group==="harness"||n.group==="memory")?11:n.group==="record"?4.5:7.5;if(n.x===undefined){n.x=still?n.tx:c.x;n.y=still?n.ty:c.y}}}
+  if(!moved)fit()}
+let clusters=[];
+function fit(){let x0=-60,y0=-60,x1=60,y1=60;for(const c of clusters){x0=Math.min(x0,c.x-c.R);x1=Math.max(x1,c.x+c.R);y0=Math.min(y0,c.y-c.R-26);y1=Math.max(y1,c.y+c.R)}const box=$("asks"),room=box&&!box.hidden&&asksOpen&&C.clientWidth>800?390:0,w=C.clientWidth-room,H=C.clientHeight;cam.z=Math.min(w/(x1-x0+70),H/(y1-y0+50),1.7);cam.x=-(x0+x1)/2+room/2/cam.z;cam.y=-(y0+y1)/2}
+const say=id=>nodes.get(id)?.label||id.split(":").slice(1).join(":")||id;
+let took=function(m){
+  if(m.missed)$("missed").innerHTML=`<i>some earlier events are no longer kept</i>`;
+  for(const n of m.nodes){const o=nodes.get(n.id);if(o)Object.assign(o,n);else{nodes.set(n.id,{...n,glow:seq?1:0});dirty=true}if(n.parent&&!edges.has(n.parent+">"+n.id)){edges.set(n.parent+">"+n.id,{a:n.parent,b:n.id,heat:0,kin:true})}}
+  for(const id of m.gone){nodes.delete(id);for(const [k,e] of edges)if(e.a===id||e.b===id)edges.delete(k);dirty=true}
+  const fresh=seq>0;
+  for(const f of m.flows){total+=f.n;log.unshift(f);if(f.what!=="check")ticks.push(f);const k=f.a+">"+f.b;let e=edges.get(k)||edges.get(f.b+">"+f.a);if(!e){e={a:f.a,b:f.b,heat:0};edges.set(k,e)}if(fresh){e.heat=1;send(f)}}
+  for(const x of m.grew){const f=log.slice(0,60).find(f=>f.seq===x.seq);if(f){total+=x.n-f.n;const more=x.n-f.n;f.n=x.n;for(let i=0;i<Math.min(more,3);i++)send(f,i*60)}}
+  if(log.length>6000)log.length=6000;while(ticks.length>6000)ticks.shift();
+  seq=m.seq;if(dirty){dirty=false;layout()}side(m.flows.length+m.grew.length);head()}
+function send(f,late=0){if(still||document.hidden)return;bits.push({a:f.a,b:f.b,t:performance.now()+late,d:650+Math.random()*120,ok:f.ok,what:f.n>1||f.what.includes("audio")||f.what==="sound"||f.what==="check"?"":f.what,c:color(nodes.get(f.a)?.group||"")});if(bits.length>500)bits.splice(0,bits.length-500)}
+function head(){const s=nodes.get("realtalk");$("state").textContent=s?.status||"";$("state").style.color=s?.color||"";$("n-flows").textContent=total.toLocaleString();$("n-nodes").textContent=nodes.size;$("n-agents").textContent=[...nodes.values()].filter(n=>n.group==="agent"&&n.status==="working").length}
+const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour12:false}),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+function flowRow(f){const d=el("div","f"+(f.ok?"":" bad")),r=el("div","r");r.append(el("b","",f.what+(f.n>1?` ×${f.n}`:"")),el("span","",`${say(f.a)} → ${say(f.b)}`),el("time","",clock(f.t)));d.append(r);if(f.text){const p=el("p","",f.text);p.dir="auto";d.append(p)}d.onclick=()=>pick(f.b==="realtalk"?f.a:f.b);return d}
+let sideAt=0;
+function side(n){if(picked||!n)return;const now=performance.now();if(now-sideAt<250){clearTimeout(side.t);side.t=setTimeout(()=>side(1),260);return}sideAt=now;const quiet=f=>!f.what.includes("audio")&&f.what!=="sound"&&f.what!=="check";$("side").replaceChildren(...log.filter(quiet).slice(0,70).map(flowRow))}
+async function pick(id){picked=id;$("back").hidden=!id;if(!id){$("title").textContent="Everything, as it happens";side(1);return}
+  $("title").textContent=say(id);const r=await fetch(`/node?key=${encodeURIComponent(key)}&id=${encodeURIComponent(id)}`).then(r=>r.json()).catch(()=>null);if(picked!==id||!r)return;
+  const box=[],dl=el("dl");for(const [k,v] of Object.entries(r.node)){if(["id","label","born","group"].includes(k)||v===""||v===null||v===false)continue;dl.append(el("dt","",k),el("dd","",k==="changed"?clock(v):typeof v==="object"?JSON.stringify(v):String(v)))}
+  box.push(dl);if(r.inside!==undefined&&r.inside!==null){box.push(el("h3","","Inside"));const p=el("pre","",typeof r.inside==="string"?r.inside:JSON.stringify(r.inside,null,1));p.dir="auto";box.push(p)}
+  box.push(el("h3","","Its events"),...r.flows.map(flowRow));$("side").replaceChildren(...box)}
+setInterval(()=>{if(picked&&nodes.has(picked)&&!getSelection().toString())pick(picked)},3000);
+const size=(c,x)=>{const d=devicePixelRatio||1,w=c.clientWidth,H=c.clientHeight;if(c.width!==w*d||c.height!==H*d){c.width=w*d;c.height=H*d;if(c===C&&!moved)fit()}x.setTransform(d,0,0,d,0,0);return[w,H]};
+const curve=(a,b,t)=>{const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,dx=b.x-a.x,dy=b.y-a.y,cx=mx-dy*.12,cy=my+dx*.12,u=1-t;return[u*u*a.x+2*u*t*cx+t*t*b.x,u*u*a.y+2*u*t*cy+t*t*b.y,cx,cy]};
+const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
+function draw(now){
+  const dt=Math.min(.1,(now-last)/1000||0);last=now;const[w,H]=size(C,g);g.clearRect(0,0,w,H);g.save();g.translate(w/2,H/2);g.scale(cam.z,cam.z);g.translate(cam.x,cam.y);
+  for(const n of nodes.values()){if(n.tx===undefined)continue;const k=still?1:1-Math.exp(-dt*6);n.x+=(n.tx-n.x)*k;n.y+=(n.ty-n.y)*k;n.glow=Math.max(0,(n.glow||0)-dt*.7)}
+  g.textAlign="center";for(const c of clusters){g.fillStyle="#ffffff06";g.beginPath();g.arc(c.x,c.y,c.R+8,0,7);g.fill();g.fillStyle=DIM;g.font=`600 ${12/Math.min(cam.z,1.2)}px ui-sans-serif,sans-serif`;g.fillText({you:"You",openai:"The model",agent:"Agents",tool:"Tools",mac:"This Mac",memory:"What it remembers",listener:"Who hears you"}[c.a]||c.a,c.x,c.y-c.R-13)}
+  for(const e of edges.values()){const a=nodes.get(e.a),b=nodes.get(e.b);if(!a||!b||a.x===undefined||b.x===undefined)continue;e.heat=Math.max(0,e.heat-dt*.45);const on=picked&&(e.a===picked||e.b===picked);if(!e.kin&&e.heat<.02&&!on&&cam.z<.35)continue;const[,,cx,cy]=curve(a,b,.5);g.beginPath();g.moveTo(a.x,a.y);g.quadraticCurveTo(cx,cy,b.x,b.y);g.strokeStyle=on?TEXT:e.heat>.02?color(b.group==="realtalk"?a.group:b.group):LINE;g.globalAlpha=on?.8:e.heat>.02?.25+e.heat*.75:e.kin?.8:.45;g.lineWidth=(on?1.6:1+e.heat*2)/Math.max(cam.z,.6);g.stroke()}g.globalAlpha=1;
+  for(const n of nodes.values()){if(n.x===undefined)continue;const c=n.id==="realtalk"&&n.color||color(n.group),hit=filter&&(n.label||"").toLowerCase().includes(filter),faint=filter&&!hit;g.globalAlpha=faint?.15:n.status==="resting"?.42:1;
+    if(n.status==="working"){const p=still?.5:(Math.sin(now/260+hash(n.id)%7)+1)/2;g.beginPath();g.arc(n.x,n.y,n.r+3+p*5,0,7);g.strokeStyle=c;g.globalAlpha*=.35+.4*(1-p);g.lineWidth=2;g.stroke();g.globalAlpha=faint?.15:1}
+    if(n.glow>0){g.beginPath();g.arc(n.x,n.y,n.r+14*(1-n.glow),0,7);g.strokeStyle=TEXT;g.globalAlpha=n.glow;g.lineWidth=1.5;g.stroke();g.globalAlpha=1}
+    g.beginPath();g.arc(n.x,n.y,n.r,0,7);g.fillStyle=n.status==="failed"||n.status==="error"?STOP:c;g.fill();if(n.status==="waiting"){g.lineWidth=2.5;g.strokeStyle=css("--hold");g.stroke()}if(n.id===picked||hit){g.lineWidth=2;g.strokeStyle=TEXT;g.stroke()}
+    if(n.level!==undefined&&n.level>0){g.beginPath();g.arc(n.x,n.y,n.r+4+n.level*16,0,7);g.strokeStyle=c;g.globalAlpha=.6;g.lineWidth=2;g.stroke();g.globalAlpha=1}
+    if(n.id==="realtalk"){g.fillStyle=INK;g.font="700 12px ui-sans-serif,sans-serif";g.fillText("realtalk",n.x,n.y+4);continue}
+    g.globalAlpha=1}
+  // names: the important ones first, and never one on top of another
+  const taken=[],rank=n=>n===hover||n.id===picked?0:filter&&(n.label||"").toLowerCase().includes(filter)?1:n.group==="harness"||n.group==="you"||n.group==="openai"||n.group==="memory"||n.group==="listener"?2:n.status==="working"||n.status==="waiting"?3:n.glow>0?4:n.group!=="agent"&&n.group!=="record"?5:n.status!=="resting"&&n.group==="agent"&&!String(n.parent).startsWith("agent:")?6:n.group==="record"?8:7;
+  const free=(x,y,w,H)=>!taken.some(o=>x<o[0]+o[2]&&o[0]<x+w&&y<o[1]+o[3]&&o[1]<y+H);
+  const px=1/Math.max(cam.z>1?1:cam.z,.55);
+  for(const [k,n] of [...nodes.values()].filter(n=>n.x!==undefined&&n.id!=="realtalk").map(n=>[rank(n),n]).sort((p,q)=>p[0]-q[0]||(p[1].id<q[1].id?-1:1))){if(k>5&&cam.z<(k===6?.6:k===8?1.5:1.1))continue;
+    const F=(n.r>10?12:11)*px;g.font=`${n.r>10?600:400} ${F}px ui-sans-serif,sans-serif`;const t=cut(n.label||"",k<2?60:22),W=g.measureText(t).width+6,x=n.x-W/2,y=n.y+n.r+3;if(k>0&&!free(x,y,W,F*1.25))continue;taken.push([x,y,W,F*1.25]);
+    g.globalAlpha=filter&&k>1?.2:1;g.lineWidth=3*px;g.strokeStyle=INK;g.strokeText(t,n.x,y+F);g.fillStyle=n.status==="resting"?DIM:TEXT;g.fillText(t,n.x,y+F);g.globalAlpha=1}
+  for(let i=bits.length-1;i>=0;i--){const b=bits[i],p=(now-b.t)/b.d;if(p<0)continue;const A=nodes.get(b.a),B=nodes.get(b.b);if(p>=1||!A||!B||A.x===undefined||B.x===undefined){if(B)B.glow=Math.max(B.glow||0,.5);bits.splice(i,1);continue}const q=p<.5?2*p*p:1-(-2*p+2)**2/2,back=edges.has(b.b+">"+b.a)&&!edges.has(b.a+">"+b.b),[x,y]=back?curve(B,A,1-q):curve(A,B,q);g.beginPath();g.arc(x,y,3.6/Math.min(cam.z,1),0,7);g.fillStyle=b.ok?b.c:STOP;g.fill();if(b.what&&free(x-40,y-20*px,80,14*px)){taken.push([x-40,y-20*px,80,14*px]);g.font=`${10.5/Math.min(cam.z,1)}px ui-sans-serif,sans-serif`;g.globalAlpha=Math.min(1,4*(1-p));g.lineWidth=3;g.strokeStyle=INK;g.strokeText(cut(b.what,26),x,y-8);g.fillStyle=TEXT;g.fillText(cut(b.what,26),x,y-8);g.globalAlpha=1}}
+  g.restore();lanes();requestAnimationFrame(draw)}
+function lanes(){const[w,H]=size(T,h);h.clearRect(0,0,w,H);const now=Date.now()/1000,rows=[...new Set(ticks.filter(f=>now-f.t<60).map(f=>nodes.get(f.a)?.group==="realtalk"?nodes.get(f.b)?.group:nodes.get(f.a)?.group).filter(Boolean))].sort();const L=78,step=Math.min(15,(H-20)/Math.max(rows.length,1));h.font="11px ui-sans-serif,sans-serif";h.textAlign="left";rows.forEach((r,i)=>{const y=14+i*step;h.fillStyle=DIM;h.fillText(r,14,y+4);h.fillStyle=LINE;h.fillRect(L,y,w-L-14,1)});
+  for(const f of ticks){const age=now-f.t;if(age>60)continue;const G=nodes.get(f.a)?.group==="realtalk"?nodes.get(f.b)?.group:nodes.get(f.a)?.group,i=rows.indexOf(G);if(i<0)continue;const x=w-14-(w-L-14)*age/60,y=14+i*step;h.fillStyle=f.ok?color(G):STOP;const t=Math.min(step*.42,2+Math.log2(f.n+1));h.fillRect(x-1,y-t,2,t*2)}
+  h.fillStyle=DIM;h.textAlign="right";h.fillText("now",w-14,H-5);h.textAlign="left";h.fillText("a minute ago",L,H-5)}
+let hover=null,down=null;const at=e=>{const r=C.getBoundingClientRect(),x=(e.clientX-r.left-r.width/2)/cam.z-cam.x,y=(e.clientY-r.top-r.height/2)/cam.z-cam.y;let best=null,d=14/cam.z;for(const n of nodes.values()){const q=Math.hypot(n.x-x,n.y-y)-n.r;if(q<d){d=q;best=n}}return best};
+C.onpointerdown=e=>{down={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,far:false};C.setPointerCapture(e.pointerId)};
+C.onpointermove=e=>{if(down){const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>4)down.far=moved=true;if(down.far){map.classList.add("drag");cam.x=down.cx+dx/cam.z;cam.y=down.cy+dy/cam.z}}else{hover=at(e);C.style.cursor=hover?"pointer":""}};
+C.onpointerup=e=>{map.classList.remove("drag");if(down&&!down.far)pick(at(e)?.id||null);down=null};
+C.addEventListener("wheel",e=>{e.preventDefault();moved=true;const r=C.getBoundingClientRect(),mx=e.clientX-r.left-r.width/2,my=e.clientY-r.top-r.height/2,z=Math.max(.15,Math.min(5,cam.z*Math.exp(-e.deltaY*.0016)));cam.x+=mx/z-mx/cam.z;cam.y+=my/z-my/cam.z;cam.z=z},{passive:false});
+C.onkeydown=e=>{const d={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]}[e.key];if(d){moved=true;cam.x+=d[0]/cam.z;cam.y+=d[1]/cam.z}else if(e.key==="+"||e.key==="=")cam.z*=1.2;else if(e.key==="-")cam.z/=1.2;else if(e.key==="Escape")pick(null)};
+$("fit").onclick=()=>{moved=false;fit()};$("back").onclick=()=>pick(null);$("find").oninput=e=>filter=e.target.value.trim().toLowerCase();$("find").onkeydown=e=>{if(e.key==="Enter"){const n=[...nodes.values()].find(n=>(n.label||"").toLowerCase().includes(filter));if(n)pick(n.id)}};
+let stream;function open(){stream=new EventSource(`/stream?key=${encodeURIComponent(key)}&after=${seq}`);stream.onmessage=e=>took(JSON.parse(e.data));stream.onerror=()=>{stream.close();$("state").textContent="realtalk is closed";$("state").style.color=DIM;setTimeout(async()=>{const ok=await fetch(`/node?key=${encodeURIComponent(key)}&id=realtalk`).then(r=>r.ok).catch(()=>false);ok?open():stream.onerror()},1500)}}
+open();requestAnimationFrame(draw);
+window.__rt={nodes,edges,log,get total(){return total},get seq(){return seq}};
+
+// what was asked for, and where it stands: ~/.realtalk/asks.json, whoever writes it. Read when it changes, never on a clock.
+const STATE={working:["In work now",""],ready:["Ready, still to be tried for real",""],open:["Waiting its turn",""],done:["Done and proven","✓"]};let asksWas=new Map(),asksOpen=innerWidth>1100,asksAt=0;
+async function asks(){const r=await fetch(`/node?key=${encodeURIComponent(key)}&id=memory:asks.json`).then(r=>r.json()).catch(()=>null),all=r&&Array.isArray(r.inside)?r.inside:null,box=$("asks");box.hidden=!all||!all.length;if(box.hidden)return;
+  const [top,list]=box.children,by=k=>all.filter(a=>a.state===k),now=new Map(all.map(a=>[a.id,a.state+"|"+(a.note||"")+a.text])),line=el("p","","What you asked for"),bar=el("div","bar");line.append(el("span","",`${by("done").length} of ${all.length} done`));for(const k of ["done","ready","working","open"])for(const a of by(k)){const i=el("i",k);i.title=a.text;bar.append(i)}
+  top.replaceChildren(line,bar);top.setAttribute("aria-expanded",asksOpen);list.hidden=!asksOpen;const at=list.scrollTop;
+  list.replaceChildren(...Object.keys(STATE).flatMap(k=>{const mine=by(k);return mine.length?[el("li","h",`${STATE[k][0]} (${mine.length})`),...mine.map(a=>{const li=el("li",k+(asksWas.size&&asksWas.get(a.id)!==now.get(a.id)?" new":"")),t=el("div",""),b=el("b","",a.text);b.dir="auto";t.append(b);if(a.note){const p=el("p","",a.note);p.dir="auto";t.append(p)}li.append(el("span","m",STATE[k][1]),t);return li})]:[]}));list.scrollTop=at;asksWas=now}
+$("asks").firstChild.onclick=()=>{asksOpen=!asksOpen;asks();moved||fit()};$("asks").firstChild.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.currentTarget.click()}};
+asks();const tookAll=took;took=m=>{tookAll(m);const n=nodes.get("memory:asks.json");if(n&&n.changed!==asksAt){asksAt=n.changed;asks()}};
+</script></body></html>

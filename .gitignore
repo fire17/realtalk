@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+native/bin/
+.pytest_cache/
+# what the user said, word for word: theirs, not for a repository
+docs/ASKS.md
+.DS_Store
+# the models of the wake word: their licence is not settled, so they are not given on (realtalk/wake.py)
+realtalk/models/*.onnx
