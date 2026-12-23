@@ -49,8 +49,9 @@ Only `name` is needed. `memory: session` keeps the conversation while the proces
 **The light.** The microphone never listens while the Caps Lock light is off. Asking for a mode turns it on, leaving puts it back as it was, and when the user turns it off, the
 microphone is closed that moment.
 
-**One ear.** Exactly one realtalk on this Mac listens (`ear.py`). The last app that asked has it, the others are on hold: closed microphone, no voice. When it leaves, or dies, also
-from `kill -9`, the one before has it again within a second or so. The big realtalk is always the last in line.
+**One ear.** Exactly one realtalk on this Mac listens (`ear.py`). What the user opened or touched last has it: an app whose mode they asked for (also the
+same mode again), one they type in, or the big realtalk when they open it. The others are on hold: closed microphone, no voice. When it leaves, or dies, also from `kill -9`, the one before has it
+again within a second or so.
 
 ## How it is built
 

@@ -84,7 +84,8 @@ class Keeper:
         self.turns: list[dict] = []                         # what was said, for the next worker
         self.known: list[str] = []                          # what the app told it to know
         self.buffer, self.from_worker, self.began, self.falls = b"", b"", 0.0, 0
-        self.leaving, self.held_by = False, ""
+        self.leaving, self.asked = False, 0.0                # when the user last asked for this app
+        self.state: dict = {}                               # how the worker left the light and the microphone, for the next one
 
     # ── to the app ───────────────────────────────────────────────────────────
 
@@ -98,7 +99,8 @@ class Keeper:
 
     # ── the worker ───────────────────────────────────────────────────────────
 
-    def start(self) -> None:
+    def start(self, click: bool = False) -> None:
+        """`click`: the user asked for the mode now. Only that may turn the light on and open the microphone; a new version, or a fall, may not."""
         self.root = installed()
         home = Path(os.path.expanduser(self.p.get("home") or os.path.join(main_home(), "engines", "".join(c if c.isalnum() else "-" for c in self.p["name"].lower()))))
         env = {k: v for k, v in os.environ.items() if not k.startswith("REALTALK_")} | {
@@ -106,7 +108,7 @@ class Keeper:
             **({"REALTALK_PRETEND": os.environ["REALTALK_PRETEND"]} if os.environ.get("REALTALK_PRETEND") else {})}
         self.worker = subprocess.Popen([sys.executable, "-m", "realtalk.inside"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=str(self.root), start_new_session=True)
         self.from_worker, self.began, self.leaving = b"", time.monotonic(), False
-        self.to_worker({"profile": self.p, "mode": self.mode, "turns": self.turns, "known": self.known, "version": version(self.root)})
+        self.to_worker({"profile": self.p, "mode": self.mode, "turns": self.turns, "known": self.known, "version": version(self.root), "asked": self.asked, "click": click, "state": self.state})
 
     def to_worker(self, row: dict) -> None:
         if self.worker is not None and self.worker.poll() is None:
@@ -133,14 +135,17 @@ class Keeper:
         if mode not in MODES:
             raise ValueError(f"a mode is one of {', '.join(MODES)}")
         if mode == self.mode:
+            self.asked = time.time()
+            self.to_worker({"do": "here"})                  # asked for again: the microphone comes back here, if something else has it now
             self.say(**{"is": "mode"}, mode=mode, why="already")
             return
         self.end()
-        self.mode, self.falls = mode, 0
+        self.mode, self.falls, self.asked = mode, 0, time.time()
         if self.p.get("memory", "none") == "none":
             self.turns = []
         if mode != "off":
-            self.start()
+            self.state = {}
+            self.start(click=True)
         else:
             self.say(**{"is": "ear"}, held_by="")
         self.say(**{"is": "mode"}, mode=mode, why=why)
@@ -150,6 +155,9 @@ class Keeper:
         try:
             row = json.loads(line)
         except ValueError:
+            return
+        if row.get("is") == "_state":                       # between us, not for the app
+            self.state.update({k: v for k, v in row.items() if k != "is"})
             return
         if row.get("is") in ("user", "reply") and row.get("done") and row.get("text") and self.mode == "talk":
             self.turns = [*self.turns[-39:], {"who": row["is"], "text": row["text"][:2000]}]
@@ -201,6 +209,8 @@ class Keeper:
             elif do in ("event", "type", "stop", "result"):
                 if self.worker is None:
                     raise ValueError(f"{do} needs a mode; it is off")
+                if do == "type":
+                    self.asked = time.time()
                 self.to_worker(m)
             else:
                 raise ValueError(f"there is no {do!r}")

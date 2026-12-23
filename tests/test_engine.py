@@ -283,14 +283,19 @@ async def test_a_new_version_comes_in_by_itself_with_the_conversation(world):
     link.unlink(); link.symlink_to("9.2")
     assert (await a.until(lambda r: r["is"] == "ready", since=n))["version"] == "9.2" and not any(r["is"] == "problem" for r in a.got[n:])
     assert "PLUM" in await a.ask("what do you know?")
+    b = await world.app("notes").open(); await b.talk(); await a.until(lambda r: r["is"] == "ear" and r["held_by"] == "notes")
+    n, m = a.mark(), b.mark(); link.unlink(); link.symlink_to("9.1")                                 # nothing the user did: whoever has the microphone keeps it
+    await a.until(lambda r: r["is"] == "ready", since=n); await b.until(lambda r: r["is"] == "ready", since=m); await asyncio.sleep(1)
+    assert [r for r in a.got if r["is"] == "ear"][-1]["held_by"] == [r for r in b.got if r["is"] == "ear"][-1]["held_by"] == "notes" and [r for r in b.got if r["is"] == "mic"][-1]["open"]
+    b.do("mode", mode="off"); await b.until(lambda r: r["is"] == "mode" and r["mode"] == "off")
     n = a.mark(); os.kill(children(a.p.pid)[0], signal.SIGKILL)                                      # and if it goes down it comes back
     await a.until(lambda r: r["is"] == "ready", since=n); assert any(r["is"] == "problem" for r in a.got[n:]) and "PLUM" in await a.ask("and now?")
 
 
-def test_the_dead_lose_the_ear_and_the_main_one_is_last(tmp_path, monkeypatch):
+def test_the_dead_lose_the_ear_and_who_came_last_has_it(tmp_path, monkeypatch):
     monkeypatch.setenv("REALTALK_SHARED", str(tmp_path / "ear"))
-    main, app = Ear("realtalk", last=True), Ear("app")
-    app.take(); time.sleep(.01); main.take()
+    main, app = Ear("realtalk", main=True), Ear("app")
+    main.take(); time.sleep(.01); app.take()
     assert main.look()[0]["name"] == "app"
     p = subprocess.Popen([sys.executable, "-c", "from realtalk.ear import Ear; import time; e=Ear('third'); e.take(light=False); print('x', flush=True); time.sleep(60)"], stdout=-1, cwd=ROOT)
     p.stdout.readline(); assert main.look()[0]["name"] == "third"
@@ -299,6 +304,25 @@ def test_the_dead_lose_the_ear_and_the_main_one_is_last(tmp_path, monkeypatch):
     app.leave(); assert main.look()[0]["mine"]
     began = time.monotonic(); [main.look() for _ in range(200)]; assert (time.monotonic() - began) / 200 < .002
     main.leave(); assert main.look()[0] is None
+
+
+async def test_opening_the_main_one_gives_it_the_microphone(world, monkeypatch):
+    """An app had been left on, its light off. The user opens realtalk to talk to it, and it must not wait for that app."""
+    a = await world.app("map").open(); await a.talk(); await a.until(lambda r: r["is"] == "mic" and r["open"])
+    world.light.write_text("off"); await a.until(lambda r: r["is"] == "mic" and not r["open"] and r["why"] == "light")
+    e = await big_one(world, monkeypatch); n = a.mark()
+    try:
+        await asyncio.sleep(.5); assert not e.yielded and e.ear.look()[0]["mine"]
+        world.light.write_text("on"); await asyncio.sleep(.8)                                            # the light means the one they opened last, and only that one
+        assert e.mic.on and not e.muted and not any(r["is"] == "mic" and r["open"] for r in a.got[n:]) and [r for r in a.got if r["is"] == "ear"][-1]["held_by"] == "realtalk"
+        n = a.mark(); a.do("mode", mode="talk")                                                           # the app's button, pressed again
+        await a.until(lambda r: r["is"] == "mic" and r["open"], since=n); await asyncio.sleep(.4); assert e.yielded == "map" and not e.mic.on
+        n = a.mark(); await e.set_muted(True, "key"); await e.set_muted(False, "key"); await asyncio.sleep(.5)      # and Tab in realtalk
+        assert not e.yielded and e.mic.on and [r for r in a.got[n:] if r["is"] == "mic"][-1]["open"] is False
+    finally:
+        e.closing = True
+        for t in list(e.jobs): t.cancel()
+        e.ear.leave()
 
 
 def test_a_wrong_profile_is_said_at_once(tmp_path):
@@ -355,3 +379,40 @@ async def test_who_types_the_moment_another_app_took_the_microphone_is_answered(
     await b.talk()
     for i in range(5):                                   # each takes it from the other, faster than either looks
         assert f"then {i}" in await a.ask(f"then {i}") and f"first {i}" in await b.ask(f"first {i}")
+
+
+@pytest.mark.parametrize("how", ["a new version", "a fall"])
+@pytest.mark.parametrize("closed", [True, False])
+async def test_only_a_click_of_the_user_opens_the_microphone(world, how, closed):
+    """It happened: a new version came in while the microphone was closed, and the worker turned the light on and listened to an empty room."""
+    import shutil
+    for v in ("9.1", "9.2"):
+        shutil.copytree(ROOT / "realtalk", world.home / "releases" / v / "realtalk", ignore=shutil.ignore_patterns("__pycache__"))
+        (world.home / "releases" / v / "changes.jsonl").write_text(json.dumps({"version": v}) + "\n")
+    link = world.home / "releases" / "current"; link.symlink_to("9.1")
+    a = await world.app("map").open(); await a.talk(); await a.until(lambda r: r["is"] == "mic" and r["open"])
+    if closed:
+        n = a.mark(); world.light.write_text("off"); await a.until(lambda r: r["is"] == "mic" and not r["open"], since=n)
+    seen, stop = [], asyncio.Event()
+
+    async def watch():
+        while not stop.is_set(): seen.append(world.light.read_text()); await asyncio.sleep(.01)
+    w = asyncio.create_task(watch()); n = a.mark()
+    if how == "a fall": os.kill(children(a.p.pid)[0], signal.SIGKILL)
+    else: link.unlink(); link.symlink_to("9.2")
+    await a.until(lambda r: r["is"] == "ready", since=n); await asyncio.sleep(1.5); stop.set(); await w
+    mics = [r["open"] for r in a.got[n:] if r["is"] == "mic"]
+    if closed: assert set(seen) == {"off"} and True not in mics and world.ai.lines[-1]["audio"] == 0
+    else: assert set(seen) - {""} == {"on"} and mics[-1:] == [True] and world.ai.lines[-1]["audio"] > 0            # it was open, and goes on, without the light going out
+    assert not any(r["is"] == "_state" for r in a.got)
+    n = a.mark(); a.do("mode", mode="off"); await a.until(lambda r: r["is"] == "mode" and r["mode"] == "off", since=n); assert world.light.read_text() == "off"        # as it was before all of it
+    n = a.mark(); await a.talk(); await a.until(lambda r: r["is"] == "mic" and r["open"], since=n); assert world.light.read_text() == "on"                                # and a click does open it
+
+
+async def test_an_older_keeper_cannot_open_it_either(world):
+    """A keeper that was started long ago does not say whether it was a click. Then it was not."""
+    env = {**world.env, "REALTALK_MAIN": str(world.home), "REALTALK_SHARED": str(world.home / "ear"), "REALTALK_HOME": str(world.dir / "h"), "PYTHONPATH": str(ROOT)}
+    p = await asyncio.create_subprocess_exec(sys.executable, "-m", "realtalk.inside", stdin=-1, stdout=-1, env=env, cwd=str(ROOT))
+    p.stdin.write((json.dumps({"profile": {"name": "old"}, "mode": "talk", "turns": [], "known": [], "version": "1"}) + "\n").encode()); await asyncio.sleep(2)
+    assert world.light.read_text() == "off" and world.ai.lines[-1]["audio"] == 0
+    p.stdin.close(); await asyncio.wait_for(p.wait(), 5)

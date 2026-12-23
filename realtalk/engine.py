@@ -373,6 +373,7 @@ class Engine:
     work: dict | None = None            # what was started in apps and is not known to be finished (upkeep.py)
     whose = None                        # voice.Whose: how high the user speaks
     ear = None                          # ear.Ear: our place in the line for the microphone of this Mac
+    ear_facts: dict = {}
     ear_at = 0.0
     yielded = ""                        # which app has the microphone now, when it is not us
     talk_began = 0.0
@@ -391,8 +392,8 @@ class Engine:
         health.note = lambda *a: self.note(*a)
         self.desk.stepped = lambda *a: self._stepped(*a)
         if self.ear is None and self.use_mic:
-            self.ear = Ear("realtalk", last=True)
-            self.ear.take()
+            self.ear = Ear("realtalk", main=True)
+            self.ear.take()                                # the user has just opened it, so it is this one they want to talk to
         if self.mic.canceller is not None:
             self.mic.canceller.keep = lambda *a: self.sound.add(*a)
         make = {"the clock": lambda: self._tick(), "the clipboard": lambda: self.tools.watch_clipboard(), "the listeners": lambda: self._watch_listeners(), "the files": lambda: self.view.watch_files(),
@@ -1105,7 +1106,7 @@ class Engine:
             return
         self.ear_at = time.monotonic()
         who, dead = self.ear.look()
-        other = who["name"] if who and not who["mine"] and not who.get("last") else ""
+        other = who["name"] if who and not who["mine"] and not (self.ear.main and who.get("main")) else ""
         if other and not self.yielded:
             self.yielded = other
             self.mic.switch(False)
@@ -1143,13 +1144,9 @@ class Engine:
             if why != "caps":
                 self.note("the mic stays closed, because its light is not on")
             return
-        if self.ear is not None and self.ear.last is not None:
-            if not on and self.yielded and why in ("key", "asked"):       # the user opens this one while an app has it: then it is this one they want to talk to
-                self.ear.last, self.yielded = False, ""
-                self.ear.take()
-            elif on and self.ear.name == "realtalk" and not self.ear.last:
-                self.ear.last = True
-                self.ear.take()
+        if not on and self.yielded and why in ("key", "asked"):       # the user opens this one while an app has it: then it is this one they want to talk to
+            self.yielded = ""
+            self.ear.take(**self.ear_facts)
         changed, self.muted = on != self.muted, on
         self.mic.switch((not on or self.wake is not None) and not self.yielded)
         if on and self.gated and caps_is_on():

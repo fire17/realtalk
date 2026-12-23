@@ -103,7 +103,9 @@ class Inside(big.Engine):
         self.desk = SimpleNamespace(harnesses={}, helping=lambda: [], agents={}, stop=None)
         self.turns_kept = [{"t": config.now_ms(), "who": t["who"], "text": t["text"]} for t in given.get("turns") or []]
         self.known = list(given.get("known") or [])
-        self.light_was, self.leaving = big.caps_is_on(), False
+        self.click = bool(given.get("click"))               # the user asked for the mode just now. Otherwise a new version came in, or the last worker fell
+        self.was = given.get("state") or {}
+        self.light_was, self.leaving, self.asked_at = big.caps_is_on() if self.click else self.was.get("light", big.caps_is_on()), False, float(given.get("asked") or 0)
         self.level_was, self.web_at = -1.0, float("inf")    # and it has no browser to look after
 
     # ── what the big one has, and this one does not ──────────────────────────
@@ -185,6 +187,9 @@ class Inside(big.Engine):
         while True:
             await asyncio.sleep(0.07)
             self.tell("speaking", on=bool(self.speaker.speaking))
+            if self.shown.get("_open") != (not self.muted):
+                self.shown["_open"] = not self.muted
+                self.say_out(**{"is": "_state"}, open=not self.muted)
             self.tell("mic", open=bool(not self.muted and not self.yielded and self.mic.alive), **({"why": "light"} if self.muted else {"why": "ear"} if self.yielded else {}))
             self.tell("ear", held_by=self.yielded or self.p["name"])
             v = 0.0 if self.muted or self.yielded else round(min(1.0, (self.mic_level / 32768) ** 0.5 * 1.4), 2)
@@ -233,12 +238,10 @@ class Inside(big.Engine):
                 await self.item("system", [{"type": "input_text", "text": text}])
         elif do == "event" and text.strip():
             self.spawn(self.event(text))
+        elif do == "here":
+            self._here()
         elif do == "type" and text.strip():
-            who, _ = self.ear.look()                        # now, and not as of the last look: another one may have taken it a moment ago
-            if self.yielded or not who or not who["mine"]:  # somebody who types here means this app, whoever has the microphone
-                self.ear.take(light=self.light_was)
-                self.yielded = ""
-                self.mic.switch(not self.muted)
+            self._here()
             self.spawn(self.type(text))
         elif do == "stop":
             await self.halt()
@@ -248,16 +251,29 @@ class Inside(big.Engine):
         elif do == "leave when quiet":
             self.leaving = True
 
+    def _here(self) -> None:
+        """The user typed here, or pressed our button again: it is this app they mean, whoever has the microphone."""
+        who, _ = self.ear.look()                            # now, and not as of the last look: another one may have taken it a moment ago
+        if self.yielded or not who or not who["mine"]:
+            self.ear.take(**self.ear_facts)
+            self.yielded = ""
+            self.mic.switch(not self.muted)
+
     # ── a life ───────────────────────────────────────────────────────────────
 
     async def live(self) -> None:
         self.done = asyncio.Event()
         self.ear = Ear(self.p["name"])
-        self.ear.take(light=self.light_was)
+        self.ear_facts = {"light": self.light_was}
+        self.ear.take(self.asked_at, **self.ear_facts)     # a new version coming in is nothing the user did: it goes back to its place in the line
         self._start_loops()
-        await self.set_muted(False, "asked")                # asking for the mode was the user's own click: first the light, then the microphone
-        if self.muted:
-            self.say_out(**{"is": "problem"}, text="the microphone stays closed, because its light did not come on", fatal=False)
+        self.say_out(**{"is": "_state"}, light=self.light_was)
+        if self.click:
+            await self.set_muted(False, "asked")            # the user's own click: first the light, then the microphone
+            if self.muted:
+                self.say_out(**{"is": "problem"}, text="the microphone stays closed, because its light did not come on", fatal=False)
+        elif big.caps_is_on() if self.gated else self.was.get("open"):
+            await self.set_muted(False, "as it was")        # nobody clicked: it goes on as it was. A light that is off stays off, and the microphone closed
         line = self.spawn(self._line())
         self.say_out(**{"is": "ready"}, v=1, version=self.version, name=self.p["name"], mode=self.mode)
         await self.done.wait()
@@ -270,7 +286,7 @@ class Inside(big.Engine):
         self.tools.stop()
         for t in list(self.jobs):
             t.cancel()
-        if self.gated and not self.light_was and not self.yielded and big.caps_is_on():
+        if self.gated and not self.light_was and not self.yielded and not self.leaving and big.caps_is_on():       # `leaving`: the next one goes on with the light as it is
             await self._light(False)
         self.ear.leave()
         if self.ws is not None:

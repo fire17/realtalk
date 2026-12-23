@@ -2,6 +2,7 @@
 
 Every version is a tag; the stable ones are releases.
 
+- **1.17** (24.12.2026) Only your own click opens the microphone: a new version, or a restart, comes back just as it was, and what was closed stays closed. And what you opened or touched last is what hears you.
 - **1.16** (24.12.2026) A small fault inside apps is repaired, and what goes wrong there reaches the lab by itself, also while I am closed. Who types in an app is always answered there.
 - **1.15** (23.12.2026) Typing and Enter are one action now. What you ask me to open is on your screen before I say so. A video talking on your Mac is no longer taken for you. And I can live inside other apps, to dictate or to talk, many at once and with nothing shared between them.
 - **1.14** (23.12.2026) Closing it by accident is no longer possible: Ctrl+C with nothing selected asks first. Every version is now tested, checked for anything private, saved and tagged by one command.

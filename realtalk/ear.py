@@ -1,8 +1,7 @@
 """Who has the microphone. Two realtalks that hear the same room would both answer, so exactly one on this Mac listens at a time.
 
 Everybody who wants it leaves a claim: one small file each, in a folder they all share, held locked for as long as they live. The newest claim has the
-ear; when it goes, the one before it has it again. The main realtalk is always the last in line, so it hears whenever no app does. Whoever dies,
-also from `kill -9`, loses the lock with its last breath, and the next look finds that out. No server, and nothing in it that anybody said.
+ear, because it is what the user opened or touched last; when it goes, the one before it has it again. Whoever dies, also from `kill -9`, loses the lock with its last breath, and the next look finds that out. No server, and nothing in it that anybody said.
 """
 from __future__ import annotations
 
@@ -21,18 +20,18 @@ def folder() -> Path:
 
 
 class Ear:
-    def __init__(self, name: str, last: bool = False):
-        self.name, self.last, self.fd, self.file = name[:60], last, None, None
+    def __init__(self, name: str, main: bool = False):
+        self.name, self.main, self.fd, self.file = name[:60], main, None, None
         self.since = 0.0
 
-    def take(self, **facts) -> None:
-        """Ask for it now. Whoever had it is on hold until we let go."""
+    def take(self, since: float = 0, **facts) -> None:
+        """Ask for it. Whoever had it is on hold until we let go. `since`: when the user asked for it, if that was not now."""
         if self.fd is None:
             self.file = folder() / f"{os.getpid()}-{id(self) & 0xffff:x}.json"
             self.fd = os.open(self.file, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
             fcntl.flock(self.fd, fcntl.LOCK_EX)
-        self.since = time.time()
-        self.row = {"name": self.name, "pid": os.getpid(), "since": self.since, "last": self.last, **facts}
+        self.since = since or time.time()
+        self.row = {"name": self.name, "pid": os.getpid(), "since": self.since, "main": self.main, **facts}
         data = json.dumps(self.row, ensure_ascii=False).encode()
         os.pwrite(self.fd, data + b" " * 8, 0)
         os.ftruncate(self.fd, len(data))
@@ -76,4 +75,4 @@ class Ear:
     def look(self) -> tuple[dict | None, list[dict]]:
         """(who has it, those who were found dead)."""
         living, dead = self.claims()
-        return max(living, key=lambda r: (not r.get("last"), r.get("since", 0)), default=None), dead
+        return max(living, key=lambda r: r.get("since", 0), default=None), dead
