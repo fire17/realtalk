@@ -258,7 +258,7 @@ def test_items_play_in_order_without_a_gap():
     assert bytes(got).rstrip(b"\0") == (b"\1\0" * (audio.MS * 65) + b"\2\0" * (audio.MS * 100)).rstrip(b"\0")
 
 
-def through(monkeypatch, volume, scenes, near=5000, by_words=False, sent=None):
+def through(monkeypatch, volume, scenes, near=5000):
     """The whole way of the sound, in a pretend room that answers (room.py). → [(seconds until the gate opened, how loud the person came out compared with how they went in, in dB)]"""
     import numpy as np
     from room import FAR, NEAR, R, Live, speech
@@ -267,7 +267,7 @@ def through(monkeypatch, volume, scenes, near=5000, by_words=False, sent=None):
     c, room, out = audio.EchoCanceller(), Live(volume), []
     sp = audio.Speaker(canceller=None)
     sp._open = lambda: None
-    g = audio.VoiceGate(Settings().interrupt_level, lambda: c.talker.talking, lambda: by_words and c.talker.maybe)
+    g = audio.VoiceGate(Settings().interrupt_level, lambda: c.talker.talking)
     late, loud = np.random.default_rng(4), lambda x: 10 * np.log10((x ** 2).mean() + 1)
     for n, (k, at) in enumerate(scenes):
         sp.write(f"r{n}", (speech(*FAR[k % 3]) * .8 * 32767).astype("<i2").tobytes())
@@ -290,10 +290,7 @@ def through(monkeypatch, volume, scenes, near=5000, by_words=False, sent=None):
             clean.append(np.frombuffer(pcm, dtype="<i2").astype(float))
             if not g.open and c.talker.maybe:
                 sp.listen_closely()
-            got = g.pass_(pcm, True, now[0])
-            if sent is not None:
-                sent.append((n, got, g.sure))
-            if got and opened is None:
+            if g.pass_(pcm, True, now[0]) and opened is None:
                 opened = i / R
             i += 960
         g.pass_(b"", False, now[0])
@@ -314,13 +311,6 @@ def test_it_notices_you_talking_over_it_and_leaves_your_voice_whole(volume, monk
     got = through(monkeypatch, volume, [(0, None), (0, 2.6), (1, 2.6), (2, 2.6)])[1:]
     assert all(o is not None and 0 <= o - 2.6 < 1.6 for o, _ in got), got
     assert all(abs(db) < 6 for _, db in got), got                 # not pressed down: the old canceller took 40 dB of it away
-
-
-@pytest.mark.parametrize("volume", [0.75, 0.85, 1.0])
-def test_at_high_volume_what_you_say_still_gets_through(volume, monkeypatch):
-    """Where the sound alone cannot tell, it is sent on, and the words decide."""
-    got = through(monkeypatch, volume, [(0, None), (0, 2.6), (1, 2.6), (2, 2.6)], by_words=True)[1:]
-    assert all(o is not None and o - 2.6 < 1.6 for o, _ in got), got
 
 
 # ── the engine, with a pretend server ────────────────────────────────────────
@@ -778,32 +768,3 @@ def test_a_long_log_in_hebrew_never_stops_the_events(clean_events):
         assert events.publish("user", "עוד אחד")["id"] == 201 and events.publish("tool", "x" * 9)["id"] == 202 and events.newest() == 202
     file.write_bytes(b"\x80\x81 broken\n" + b'{"id": 7, "kind": "user", "text": "x"}\n' + b"\xd7")          # a file cut off in the middle by a crash
     assert events.publish("user", "עוד")["id"] == 8 and events.after(7)[-1]["text"] == "עוד" and events.newest() == 8
-
-
-async def over(e, text, sure=False, saying="I can close the window for you, or leave it exactly as it is now, whatever you like best"):
-    """It is speaking, something is heard over it, and this is what the transcriber makes of it."""
-    e.replies["r"] = {"text": saying, "response": "resp", "done": True}
-    e.speaker.write("r", b"\1\0" * 24000 * 6)
-    e.gate.sure = sure
-    await e._take({"type": "input_audio_buffer.speech_started"})
-    held = e.speaker.hold
-    await e._take({"type": "input_audio_buffer.committed", "item_id": "u"})
-    held = held or e.speaker.hold
-    await e._take({"type": "conversation.item.input_audio_transcription.completed", "item_id": "u", "transcript": text})
-    return held
-
-
-async def test_unsure_by_the_sound_the_words_decide(e):
-    held = await over(e, "No, I meant the other one, the one with the photos")
-    assert not held and "resp" in e.cut and not e.speaker.queue and any(k == "conversation.item.truncate" for k, _ in e.sent)      # it had not stopped before; now it does
-
-
-async def test_its_own_words_do_not_even_make_it_pause(e):
-    """four times it heard itself, and stopped for a moment each time."""
-    held = await over(e, "leave it exactly as it is")
-    assert not held and e.speaker.queue and "resp" not in e.cut and not e.speaker.hold and ("conversation.item.delete", {"item_id": "u"}) in e.sent
-    assert not e.by_words and not e.verdicts
-
-
-async def test_sure_by_the_sound_it_is_quiet_at_once(e):
-    assert await over(e, "No, I meant the other one", sure=True) and "resp" in e.cut

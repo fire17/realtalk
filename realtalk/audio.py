@@ -40,6 +40,7 @@ class EchoCanceller:
     """
 
     N = RATE // 100               # it works in 10 ms steps
+    keep = None                   # sound.Recorder.add, when the sound is kept
     RING = RATE * 8
 
     def __init__(self):
@@ -92,11 +93,12 @@ class EchoCanceller:
                 if self.slack > RATE // 16:                  # the clocks have drifted 60 ms apart
                     self.mic_end += self.slack
                 self.slack, self.slack_at = RATE, t
-        out = bytearray()
+        out, played = bytearray(), bytearray()
         x = np.frombuffer(pcm[: size * 2], dtype="<i2").astype(float)
         for i in range(0, size - self.N + 1, self.N):
             with self.lock:
                 far = self._playing(self.mic_end + i - self.N).astype(float)       # a step back, so what was played is surely written down already
+            played += far.astype("<i2").tobytes()
             left = self.subtract.step(x[i: i + self.N], far)
             self.talker.feed(left, far)
             piece = np.clip(left, -32768, 32767).astype("<i2").tobytes()
@@ -106,6 +108,8 @@ class EchoCanceller:
                 piece = bytes(frame.data)
             out += piece
         self.mic_end += size
+        if self.keep is not None:
+            self.keep(pcm, bytes(played), bytes(out))
         return bytes(out)
 
 
@@ -115,15 +119,12 @@ class VoiceGate:
     When it opens, the last second goes through first, so the first word is not lost. `level` is only a floor: anything
     quieter than that is not somebody talking to us.
 
-    `maybe` = there may be one, and the sound alone does not settle it (loud speakers). Then it opens too, but `sure` stays
-    False: the words decide, and realtalk speaks on until they turn out not to be its own.
+    Never on "maybe". 1.11 did, to let the words decide, and in a real room every second sentence "the user said" was then our
+    own voice.
     """
 
-    maybe = staticmethod(lambda: False)
-    sure = True
-
-    def __init__(self, level: int, talking=lambda: False, maybe=lambda: False):
-        self.level, self.talking, self.maybe = level, talking, maybe
+    def __init__(self, level: int, talking=lambda: False):
+        self.level, self.talking = level, talking
         self.recent: collections.deque = collections.deque(maxlen=1000 // CHUNK_MS)
         self.open = False
         self.last = 0.0
@@ -131,13 +132,11 @@ class VoiceGate:
     def pass_(self, pcm: bytes, speaking: bool, now: float) -> list[bytes]:
         """The chunks to send now: usually one, none while closed, a whole second at the moment it opens."""
         if not speaking:
-            self.open, self.sure = False, True
+            self.open = False
             self.recent.clear()
             return [pcm]
         self.recent.append(pcm)
-        certain, loud = self.talking(), max(peak(p) for p in list(self.recent)[-8:]) >= self.level
-        hot = loud and (certain or self.maybe())
-        self.sure = loud and certain or self.open and self.sure
+        hot = self.talking() and max(peak(p) for p in list(self.recent)[-8:]) >= self.level
         if self.open:
             self.last = now if hot else self.last
             if now - self.last > 1.5:

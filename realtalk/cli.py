@@ -47,6 +47,7 @@ Any time:
   realtalk run FILE | SCRIPT | - [--background]   a script (docs/SCRIPT.md): many actions in one go. Any agent can use it
   realtalk jobs [read ID | stop ID]      what runs in the background
   realtalk macros                        the functions it has learned
+  realtalk sound [at HH:MM:SS | replay FILE…]   the sound it kept, if you want that (keep_sound), to find out what went wrong
   realtalk errors [test]       what went wrong inside realtalk itself. The listener in the setting errors_to gets it by itself
   realtalk changes             what is new, version by version
   realtalk asks                what was asked for, and where each thing stands
@@ -92,6 +93,8 @@ def live(cmd: str, rest: list[str]) -> int:
     sender = ""
     if len(rest) > 1 and rest[0] == "--from":
         sender, rest = rest[1], rest[2:]
+    if rest == ["-"] and cmd in ("say", "text", "context", "event", "update", "pin"):
+        rest = [sys.stdin.read()]
     message: dict = {"cmd": "type" if cmd == "text" else cmd, "text": " ".join(rest), "from": sender}
     timeout = 60 if cmd in ("tidy", "update") else 20
     if cmd in ("mute", "soft", "hold", "camera"):
@@ -162,6 +165,25 @@ def browse(rest: list[str]) -> int:
     except (web.Refused, OSError) as why:
         print(why, file=sys.stderr)
         return 1
+
+
+def sounds(rest: list[str]) -> int:
+    """`realtalk sound`: what is kept, a moment of it, or the same sound through the ear as it is now."""
+    from . import sound
+    files = sorted(sound.folder().glob("*.wav"))
+    if rest[:1] == ["at"] and len(rest) == 2:
+        hit = sound.when(rest[1])
+        print(f"{hit[0]} at {hit[1]:.1f} seconds" if hit else "nothing is kept of that moment")
+        return 0 if hit else 1
+    if rest[:1] == ["replay"]:
+        chosen = [Path(f) for f in rest[1:]] or files
+        print("\n".join(f"{r['file']} {r['at']:6.2f}s  {'takes it for a person' if r['open'] else 'no longer'}  {r['score']}" for r in sound.replay(chosen)) or "it takes nobody for a person in that")
+        return 0
+    for f in files[-20:]:
+        got = sound.marks(f.name)
+        print(f.name, "|", "; ".join(f"{m['at']:.1f}s {m['what']}" + (f" {m['text'][:60]!r}{' = ' + m['noise'] if m.get('noise') else ''}" if m["what"] == "heard" else "") for m in got)[:400])
+    print(f"{len(files)} files, {sum(f.stat().st_size for f in files) // 1_000_000} MB" + ("" if config.Settings().keep_sound else ". Nothing new is kept: realtalk set keep_sound true"))
+    return 0
 
 
 def quick(rest: list[str]) -> int:
@@ -249,6 +271,8 @@ def agents(rest: list[str]) -> int:
     for o in ("harness", "folder", "name", "model", "effort"):
         p.add_argument(f"--{o}", default="")
     a = p.parse_args(words)
+    if verb in ("send", "new") and a.words[-1:] == ["-"]:
+        a.words[-1] = sys.stdin.read()
     who, text = (a.words[0] if a.words else ""), " ".join(a.words[1:])
     d = Desk(lambda t, level="info": print(t, file=sys.stderr))
 
@@ -328,6 +352,10 @@ def start(flags: list[str]) -> int:
     from . import health
     sys.excepthook = lambda kind, why, tb: health.report(why, "the program")
     threading.excepthook = lambda a: health.report(a.exc_value, f"a thread, {a.thread.name if a.thread else ''}")
+    life = config.rows("life.jsonl", 1)
+    if life and life[-1]["what"] == "began" and not os.environ.get("REALTALK_TRIES"):
+        health.report("the last time it ended without closing: the window was closed over it, the Mac went down, or something killed it", "the program", f"it had begun at {time.strftime('%d.%m %H:%M:%S', time.localtime(life[-1]['t'] / 1000))}")
+    config.append("life.jsonl", {"t": config.now_ms(), "what": "began", "pid": os.getpid()})
     app = RealTalk(Engine(muted="--muted" in flags, silent="--silent" in flags, fresh="--new" in flags))
     began, how = time.monotonic(), "again"
     try:
@@ -335,6 +363,7 @@ def start(flags: list[str]) -> int:
     except Exception as why:                                       # it went down whole: it comes back by itself, with the same conversation
         health.report(why, "the program", healed="I started again")
     again = how in ("restart", "again")
+    config.append("life.jsonl", {"t": config.now_ms(), "what": "ended", "how": str(how or "closed by the user")})
     if how == "again":
         tries = int(os.environ.get("REALTALK_TRIES", "0")) + 1 if time.monotonic() - began < 60 else 1
         os.environ["REALTALK_TRIES"] = str(tries)
@@ -391,6 +420,8 @@ def main() -> None:
             code = 0
     elif cmd == "web":
         code = browse(rest)
+    elif cmd == "sound":
+        code = sounds(rest)
     elif cmd == "doc":
         from . import doc
         if len(rest) != 2:

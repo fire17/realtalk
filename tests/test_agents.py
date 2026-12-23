@@ -240,11 +240,12 @@ async def test_an_agent_hears_everything_or_only_what_is_handed_to_it(d):
     events.publish("user", "private")
     events.publish("task", "do this", to=["lab"], task="t5")
     await asyncio.sleep(1.8)
-    assert sent[1:] == [("fake:a1", [("task", "do this")])]
+    told, task_ = sent[1][1]
+    assert len(sent) == 2 and told[0] == "hears" and "You do NOT hear the rest" in told[1] and task_ == ("task", "do this")       # and it knows that it is deaf now
     events.hears("lab", "all")
     events.publish("user", "three")
     await asyncio.sleep(1.8)
-    assert sent[2:] == [("fake:a1", [("user", "three")])]                         # what was said while it was off never arrives
+    assert len(sent) == 3 and sent[2][1][0][0] == "hears" and sent[2][1][1:] == [("user", "three")]                         # what was said while it was off never arrives
     task.cancel()
 
 

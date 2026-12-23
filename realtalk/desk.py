@@ -78,6 +78,10 @@ def plain(s: str) -> str:
     return " ".join(re.sub(r"[^\w\u0590-\u05ff]+", " ", s.lower()).split())
 
 
+US = {"lab", "the lab", "המעבדה", "מעבדה", "למעבדה", "realtalk", "real talk", "ריל טוק", "ריאל טוק", "ריל־טוק", "mind", "the mind", "brain", "the brain", "livemind", "live mind", "the livemind", "המוח", "מוח", "למוח", "לייב מיינד", "לייבמיינד"}
+MIND = {"mind", "the mind", "brain", "the brain", "livemind", "live mind", "the livemind", "המוח", "מוח", "למוח", "לייב מיינד", "לייבמיינד"}
+
+
 class Desk:
     def __init__(self, note=lambda text, level="info": None):
         self.harnesses = agents.load(lambda t: note(t, "warn"))
@@ -127,6 +131,8 @@ class Desk:
         if not want:
             raise ValueError("say which agent")
         names = self.aliases()
+        if want in US and (lab := events.repairer()) in names:         # the lab, realtalk itself, "the brain": never whoever happens to work in a folder of that name
+            want = lab
         if want in names:
             if names[want] in every:
                 return every[names[want]]
@@ -169,8 +175,8 @@ class Desk:
     async def delegate(self, who: str, text: str, new: bool = False) -> str:
         """`new` = the text holds something the user did not say aloud, so someone who hears everything has not heard it."""
         text = text.strip()
-        if not text:
-            raise ValueError("what should they do?")
+        if not re.search(r"\w", text):                                 # a dash alone was delivered once, in place of a page of words
+            raise ValueError("there are no words in it; say what they should do")
         heard = next((r for r in events.listeners() if r["live"] and r["gets"] == "all" and (r["name"] == plain(who).replace(" ", "-") or r.get("agent") and r["agent"] == who.strip()
                                                                                              or r.get("agent") in self.agents and plain(self.agents[r["agent"]].name) == plain(who))), None)
         if heard and not new:
@@ -197,7 +203,9 @@ class Desk:
                 write(task, state="failed", answer=str(why), told=True)
                 raise Refused(str(why)) from None
             write(task, state="delivered")
-            return f"{a.name} has it, as task {task}" + ("; it is busy, and will get to it" if a.state == WORKING else "") + ". The answer will come by itself"
+            name = next((n for n, i in self.aliases().items() if i == a.id), "") or a.name
+            return (f"It went to {name}, as task {task}" + ("; it is busy, and will get to it" if a.state == WORKING else "") + ". The answer will come by itself. If you say who has it, say exactly this name (lab is המעבדה in Hebrew)"
+                    + (". The brain itself cannot be reached from here: say that the lab has it and passes it on" if plain(who) in MIND else ""))
         return self.run(a.harness, text, a.folder, resume=a.native, name=a.name, model=known().get(a.id, {}).get("model", ""), effort=known().get(a.id, {}).get("effort", ""))
 
     async def message(self, a: Agent, text: str, what: str = "message") -> None:
@@ -353,7 +361,8 @@ class Desk:
             write(task.lower(), state="answered", answer=text, details=details, told=False)
         else:
             write(kind="report", to=agent, to_name=name, text="", how="report", state="answered", answer=text, details=details)
-        return "the user hears it now" if control.running() else "realtalk is closed; the user hears it as soon as it opens"
+        deaf = next((r["gets"] for r in events.listeners() if r["name"] == name and r["gets"] != "all"), "")
+        return ("the user hears it now" if control.running() else "realtalk is closed; the user hears it as soon as it opens") + (f". You do NOT hear them: you are on \"{deaf}\". Do not say that you do" if deaf else "")
 
     # ── the clock: follow running tasks, notice answers ──────────────────────
 

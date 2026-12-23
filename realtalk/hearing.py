@@ -41,6 +41,23 @@ def not_speech(text: str, hint: str = "") -> str:
     return ""
 
 
+def echo_of(text: str, said: str) -> str:
+    """Our own words, heard after we had finished saying them. Only what is nearly the same: a person often repeats a word of ours."""
+    words, ours = plain(text).split(), plain(said).split()
+    if len(words) < 4 or not ours:
+        return ""
+    back = sum(any(w == o or len(w) > 2 and SequenceMatcher(None, w, o).ratio() > 0.74 for o in ours) for w in words) / len(words)
+    return "our own words coming back" if back >= 0.75 else ""
+
+
+# what is about realtalk itself, or said to whoever repairs it: the lab gets it even when it gets nothing else
+ABOUT_US = re.compile(r"מעבדה|המוח\b|ריל ?טוק|ריאל ?טוק|תקלה|תקלות|באג|קטיעות|לא עובד|\b(the|a) lab\b|\blab\b|\breal ?talk\b|\bbugs?\b|glitch|\bbroken\b|(doesn|does not|not|isn).{0,4} work", re.I)
+
+
+def about_us(text: str) -> bool:
+    return bool(ABOUT_US.search(text))
+
+
 # after "do not listen for a moment": the words that call it back
 BACK = re.compile(r"(תקשיב|תקשיבי|תקשיבו)( \w+){0,2} (לי|לנו|שוב|עכשיו|אלי|אליי|אלינו)|(תחזור|תחזרי|חזור|חזרי|תמשיך|תמשיכי)( \w+){0,2} (להקשיב|אלי|אליי|אלינו)|(אתה|את) (שומע|שומעת|איתי|איתנו|מקשיב|מקשיבה)|"
                   r"\blisten( \w+){0,2} (me|us|again|now)\b|\b(start|keep|resume) listening\b|\bare you (there|listening|with (me|us))\b|\b(do|can) you hear (me|us)\b|\bcome back\b")

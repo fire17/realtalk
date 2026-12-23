@@ -110,7 +110,7 @@ New agents run without a window, keep going if you close realtalk, and use the h
 file: [docs/HARNESSES.md](docs/HARNESSES.md).
 
 **Who hears you.** Connect an agent and everything you say reaches it like a message from a peer: `realtalk connect lab --agent "its name"`. **L** switches between
-everything and only what you hand over, like a mute switch for the others. The contract is in [docs/EVENTS.md](docs/EVENTS.md).
+everything and only what you hand over, like a mute switch for the others; to make them deaf you press it twice, and they are told. What is about realtalk itself always reaches the one that repairs it. The contract is in [docs/EVENTS.md](docs/EVENTS.md).
 
 **The live graph.** Ctrl+G opens it in the browser: every tool, agent, file and event, moving as it happens. Click anything to look inside it.
 
@@ -136,7 +136,8 @@ look at the screen, Accessibility to type and click for you, Camera for the came
   microphone stays open so that Tab is instant.
 - Clipboard history grows only while the app is open. Anything a password manager marks private is skipped.
 - Reminders arrive even after you close realtalk. After a reboot they resume the next time you open it.
-- Conversations are kept as text in `~/.realtalk/history.jsonl`. Audio is never saved.
+- Conversations are kept as text in `~/.realtalk/history.jsonl`. Sound is not saved, unless you want it: with `realtalk set keep_sound true` the last half hour of open microphone stays in
+  `~/.realtalk/sound`, on this Mac only, so that whoever repairs realtalk can hear exactly where something went wrong (`realtalk sound`). Never while the mic is closed or soft muted.
 - Two voice programs open at once will both hear you, and may answer each other.
 - A sound that turns out not to be words only pauses it for a moment. It goes on from the same word, and nothing is answered or passed on.
 - `realtalk restart` starts the newest version in the same window, with the same conversation.
@@ -154,7 +155,7 @@ uv sync && native/build.sh
 .venv/bin/python tests/live_script.py   # scripts and background work, with the real model in a pretend app
 .venv/bin/python tests/live_through.py  # seeing a task through, stopping it, asking when the choice is the user's
 .venv/bin/python tests/live_helper.py   # the agent in the background: a document from real pages (about 1.30 dollars)
-.venv/bin/python tests/live_over.py     # talking over it with loud speakers, in a pretend room
+.venv/bin/python tests/ears.py          # its own voice or a person? In pretended rooms, silent
 .venv/bin/python tests/live_asks.py     # closing the mic when asked, staying inside the app, saying little
 .venv/bin/python tests/live_scroll.py   # scrolling one list and not the other (opens a small window)
 .venv/bin/python tests/live_tidy.py     # merging what was learned
@@ -167,6 +168,7 @@ tests/screen.sh                         # the real screen in a private tmux
 | `audio.py` | mic, echo canceller, speaker with an exact playhead |
 | `quick.py`, `tools.py` | the quick tools, and everything else the model can call |
 | `computer.py`, `native/screenreader.swift` | using any app by name |
+| `sound.py` | the sound it keeps, if you want that, and trying a repair on it |
 | `voice.py` | taking its own voice out of the microphone, and telling whether you are talking over it |
 | `script.py`, `jobs.py` | the script language and what it learned, and work in the background |
 | `live.py`, `changes.py` | new code into a running realtalk, and what is new in each version |

@@ -26,7 +26,8 @@ DEFAULTS: dict = {
     "magic": True,                 # a light on the page or window while it is being read, and a small card of what is read out of sight
     "helper_model": "claude-opus-5-6",     # the agent in the background: smart,
     "helper_effort": "low",                # and quick
-    "by_words": True,              # when the sound does not settle whether somebody talks over it (loud speakers), it listens anyway and lets the words decide
+    "keep_sound": False,           # keep the sound of the last while on this Mac, so that the lab can hear where something went wrong (sound.py)
+    "sound_mb": 300,               # and how much of it: 300 is about 35 minutes of open microphone
     "interrupt_level": 300,        # anything quieter than this is not somebody talking over it
     "vad_threshold": 0.65,
     "vad_silence_ms": 500,

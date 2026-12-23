@@ -56,6 +56,7 @@ class Subtract:
 
 class Talker:
     MARGIN, SHARE, NEEDS, ALIKE = 2.5, 0.25, 0.6, 0.55      # measured in tests/room.py, at every volume
+    WIDE, LEAST, MOST = 1.0, 2.2, 9.0                     # the second, stricter look: by how much each band really varies in this room
     LAGS = 8                                              # the sound comes back up to 160 ms later
 
     def __init__(self):
@@ -68,6 +69,7 @@ class Talker:
         self.past: collections.deque = collections.deque(maxlen=self.LAGS)
         self.gain = np.zeros(BANDS)                       # how much of what we play comes back, per band; 0 = not known yet
         self.known = 0                                    # how many steps of playing it has learned from
+        self.spread = np.full(BANDS, 0.45)                # how much that varies, per band: a band that jumps about by itself has to jump further to mean somebody
         self.noise = np.full(BANDS, 1e3)
         self.even = np.zeros(BANDS)
         self.quietest: collections.deque = collections.deque(maxlen=150)   # three seconds: whoever talks, there are gaps in it
@@ -75,7 +77,16 @@ class Talker:
         self.top = np.full(BANDS, 1e4)                    # how strong our own voice usually is, per band
         self.shape: collections.deque = collections.deque(maxlen=40)       # (what was heard, what was played), for telling a volume change from a voice
         self.beyond: collections.deque = collections.deque(maxlen=15)
+        self.clearly: collections.deque = collections.deque(maxlen=250)      # the stricter look, for the last five seconds of our own speaking
+        self.steps = 0
         self.score = 0.0
+
+    SOMEBODY = 0.15                                       # measured in tests/ears.py: of what opened the ear by mistake, half to two thirds stay under it; of real people, about 3 in 100
+
+    def person(self, since: int) -> float:
+        """Looking back over what was heard while we spoke since step `since` (`steps` at that time): which part of it was clearly somebody?"""
+        last = list(self.clearly)[-max(1, self.steps - since + 15):]          # and the 0.3 seconds before
+        return sum(last) / len(last) if last else 1.0
 
     def _bands(self, x: np.ndarray) -> np.ndarray:
         return self.maps @ (np.abs(np.fft.rfft(x * self.window)) ** 2) / WIN
@@ -115,14 +126,20 @@ class Talker:
         over = heard > expect * self.MARGIN               # clearly more than we can explain
         weight = np.sqrt(heard)
         beyond = float(weight[over].sum() / max(weight.sum(), 1e-9)) if over.sum() >= 3 else 0.0
+        clear = heard > expect * np.clip(np.exp(self.WIDE * self.spread), self.LEAST, self.MOST)
+        strict = float(weight[clear].sum() / max(weight.sum(), 1e-9)) if clear.sum() >= 3 else 0.0
         if beyond > self.SHARE and self.alike() > self.ALIKE:         # more than usual, but it moves exactly like what we play: the volume went up, or the canceller lost its hold
             self.gain = np.where(loud, self.gain + 0.35 * np.maximum(ratio - self.gain, 0), self.gain)
-            beyond = 0.0
+            beyond = strict = 0.0
         self.beyond.append(beyond)
+        self.clearly.append(strict > self.SHARE)
+        self.steps += 1
         self.score = float(np.mean([b > self.SHARE for b in self.beyond]))
         if beyond < 0.2:                                  # only us: follow slowly, up quicker than down
             step = np.where(ratio > self.gain, 0.15, 0.02)
             self.gain = np.where(loud, self.gain + step * (ratio - self.gain), self.gain)
+            off = np.abs(np.log(np.maximum(ratio, 1e-9) / np.maximum(self.gain, 1e-9)))
+            self.spread = np.where(loud, self.spread + 0.03 * (np.minimum(off, 2.5) - self.spread), self.spread)
 
     def alike(self, steps: int = 25) -> float:
         """How much the sound of the last half second moves like what was played, in every band: 1 = it is ours, 0 = it is not."""

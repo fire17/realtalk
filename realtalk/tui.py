@@ -267,7 +267,7 @@ class SettingsBox(ModalScreen):
 
     ROWS = [("voice", "Voice"), ("speed", "Speaking speed"), ("volume", "Its own volume"), ("voice_on", "Hear its voice"), ("model", "Model"), ("effort", "Thinking effort"),
             ("barge", "Talking over it stops it"), ("interrupt_level", "How loud to be to stop it"), ("vad_threshold", "Mic strictness"), ("vad_silence_ms", "Pause before it answers (ms)"),
-            ("caps_gate", "Caps Lock is the mic switch, and its light"), ("wake_word", "Wake word: Jessica"), ("aware", "It knows everything the screen shows"), ("say_news", "Tell me aloud when something is new"), ("checklist", "The list of what you asked for, beside it"), ("hood", "Under the hood, in the conversation"), ("few_words", "Talk as little as possible"), ("learn", "Learn short ways to do things"), ("tidy_every", "Tidy after this many new ways (0: never)"), ("tidy_idle_min", "Tidy only after quiet minutes"), ("camera_fps", "Camera frames per second"),
+            ("caps_gate", "Caps Lock is the mic switch, and its light"), ("wake_word", "Wake word: Jessica"), ("keep_sound", "Keep the sound for the lab, on this Mac only"), ("aware", "It knows everything the screen shows"), ("say_news", "Tell me aloud when something is new"), ("checklist", "The list of what you asked for, beside it"), ("hood", "Under the hood, in the conversation"), ("few_words", "Talk as little as possible"), ("learn", "Learn short ways to do things"), ("tidy_every", "Tidy after this many new ways (0: never)"), ("tidy_idle_min", "Tidy only after quiet minutes"), ("camera_fps", "Camera frames per second"),
             ("praise_emoji", "Emoji when you thank it"), ("text_animation", "Type text on screen letter by letter"), ("clipboard_history", "Remember what you copy")]
     STEPS = {"tidy_every": 1, "tidy_idle_min": 1, "interrupt_level": 200, "speed": .05, "volume": .1, "vad_threshold": .05, "vad_silence_ms": 100}
     SLOW = ("model", "voice")          # these reopen the line, so they are applied once, when you leave
@@ -1099,6 +1099,8 @@ class Main(Screen):
     def action_graph(self) -> None:
         self.do(execute("open", self.engine.view.url))
 
+    unhear_at = 0.0
+
     def action_hears(self) -> None:
         """Like the mic switch, but for the others: everything you say, or only what you hand over."""
         every = events.listeners()
@@ -1106,6 +1108,11 @@ class Main(Screen):
             self.engine.note("nobody else is connected. Connect an agent from Ctrl+A, or with: realtalk connect NAME --agent AGENT")
             return
         want = "asked" if any(r["gets"] == "all" for r in every) else "all"
+        if want == "asked" and time.monotonic() - self.unhear_at > 6:              # a key pressed by accident must not make anybody deaf
+            self.unhear_at = time.monotonic()
+            self.notify(f"{', '.join(r['name'] for r in every if r['gets'] == 'all')} will stop hearing you. Press L again to do it.", severity="warning", timeout=6)
+            return
+        self.unhear_at = 0.0
         for r in every:
             events.hears(r["name"], want)
         names = ", ".join(r["name"] for r in every)

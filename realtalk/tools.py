@@ -73,10 +73,10 @@ def specs(settings, harnesses=()) -> list[dict]:
             {"code": _s("the script"), "background": {"type": "boolean"}, "name": _s("a few words that say what it does")}, ["code"]),
         _fn("jobs", "What runs in the background. list = all of it and how far it is; read = everything one did and its result; stop = end one, or all.",
             {"action": _s("what to do", enum=["list", "read", "stop"]), "which": _s("its id or name")}, ["action"]),
-        _fn("myself", "About realtalk itself, which is you. what = asks: the list of everything the user asked the lab for and where each thing stands, the same list as in the sidebar on their screen; read it aloud from here, never from a screenshot. "
+        _fn("myself", "About realtalk itself, which is you. what = about: which version you are, where your code is, whether it is on GitHub, who builds you; look here before you answer any question about that. asks: the list of everything the user asked the lab for and where each thing stands, the same list as in the sidebar on their screen; read it aloud from here, never from a screenshot. "
             "changes = what is new, version by version. errors = what went wrong inside you lately. settings = every setting and its value. set = change the setting `key` to `value`, when the user wants you to behave differently "
             "(few_words, speed, voice, volume = your own loudness from 0 to 1.5, apart from the Mac's, voice_on = off when the user wants you to go on without hearing you, on to hear you again, say_news = tell news aloud, checklist = the sidebar, hood = what is shown of your work: off, short, full, and the rest from settings).",
-            {"what": _s("which", enum=["asks", "changes", "errors", "settings", "set"]), "key": _s("for set"), "value": _s("for set")}, ["what"]),
+            {"what": _s("which", enum=["about", "asks", "changes", "errors", "settings", "set"]), "key": _s("for set"), "value": _s("for set")}, ["what"]),
         _fn("web", "One web page at a time, out of the user's sight: open it, look, read, click, type. A second or two each. open = `target` is an address, or words to search for. look = what is on it, each thing with its number (`target` = only what has these words). "
             "read = the whole text of the article (`target` = an address, or several with spaces between them, all at once). click = a number or the words on it. type = `text` into the field `target`, enter=true to send it. scroll = `way`. back. "
             "show = put this page (or the address or search words in `target`) in the user's own browser, in front of them, and go on there: when they say open, show me, or in my browser. A question about a page is not that; hide = take it back out of sight. Everything works the same in both. "
@@ -280,6 +280,11 @@ class Tools:
         if action == "list":
             return await d.listing(text["text"] or who)
         if action == "delegate":
+            from .desk import US, plain
+            from .hearing import about_us
+            last = next((r["text"] for r in reversed(self.host.past()) if r["who"] == "user"), "") if hasattr(self.host, "past") else ""
+            if about_us(last) and re.search(r"תמסור|תגיד ל|תעביר|תשלח ל|\b(tell|pass|send|let)\b", last, re.I) and plain(who) not in US and plain(who) not in plain(last):
+                raise Refused(f"the user did not name {who}: they spoke of realtalk, its lab or the brain. Use who=lab, and tell the user that the lab has it")
             return await d.delegate(who, text["text"], bool(a.get("adds")))
         if action == "create":
             return await d.create(text["harness"], text["text"], text["folder"], text["name"] or who, text["model"], text["effort"])
@@ -346,6 +351,8 @@ class Tools:
 
     async def t_myself(self, a):
         what = a.get("what")
+        if what == "about":
+            return await asyncio.to_thread(self.about)
         if what == "asks":
             every, say = asks.load(), {"working": "In work now", "ready": "Ready, still to be tried by the user", "open": "Still to do", "done": "Done"}
             return "\n".join(f"{title} ({len(mine)}): " + "; ".join(f"{r['text']}" + (f" ({r['note']})" if r.get("note") else "") for r in mine) for k, title in say.items() if (mine := [r for r in every if r["state"] == k])) + \
@@ -360,7 +367,19 @@ class Tools:
             if str(a.get("key")) not in self.settings.values:
                 raise ValueError(f"there is no setting {a.get('key')!r}; there is {', '.join(self.settings.values)}")
             return await self.host.change(str(a["key"]), a.get("value"))
-        raise ValueError("what: asks, changes, errors, settings or set")
+        raise ValueError("what: about, asks, changes, errors, settings or set")
+
+    @staticmethod
+    def about() -> str:
+        """What this program is, where it lives, and whether anybody else can get it."""
+        import subprocess
+        from .config import ROOT
+        git = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, timeout=5).stdout.strip()
+        remote, last, open_ = git("remote", "get-url", "origin"), git("log", "-1", "--format=%cd: %s", "--date=format:%d.%m.%Y %H:%M"), git("status", "--short")
+        new = next(iter(reversed(changes.load())), {})
+        return (f"You are realtalk, version {new.get('version', '?')}. Your code is in {ROOT}. " + (f"It is on the internet at {remote}. " if remote else "It is NOT on GitHub or anywhere else: it is only on this Mac. ")
+                + (f"Last saved in its own repository on {last}. " if last else "It is not in a repository yet. ") + ("There are changes that are not saved yet. " if open_ else "")
+                + "The lab builds, repairs, packages and publishes you, when the user has said yes to it there. Never make a repository, a project or files for that yourself.")
 
     async def t_known_way(self, a):
         return await self.t_computer({**a, "action": "do"})
