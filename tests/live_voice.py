@@ -24,7 +24,7 @@ class FakeMic:
 
     def __init__(self):
         self.buf = bytearray()
-        self.canceller = SimpleNamespace(talker=SimpleNamespace(talking=False, maybe=False))        # nothing of ours comes back to a pretend mic, so all sound is a person
+        self.canceller = SimpleNamespace(talker=SimpleNamespace(talking=False, maybe=False, steps=0, score=0.0, person=lambda since: 1.0))        # nothing of ours comes back to a pretend mic, so all sound is a person
     def talk(self, text, voice="Samantha"): self.buf += speech(text, voice)
     def kill(self): pass
     def stop(self): pass
